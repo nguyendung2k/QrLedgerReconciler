@@ -36,19 +36,26 @@ internal static class BrowserContextFactory
     private const string BrowserDirectoryName = "playwright-browsers";
 
     /// <summary>
-    /// Thư mục profile cố định của ứng dụng. Dùng persistent context để cookie,
+    /// Thư mục profile mặc định của ứng dụng. Dùng persistent context để cookie,
     /// session đăng nhập EGAS và các thiết lập trình duyệt được giữ lại giữa các
     /// lần chạy. Cố ý KHÔNG dùng profile Chrome của người dùng
     /// (%LOCALAPPDATA%\Google\Chrome\User Data) để tránh xung đột khoá profile
     /// khi người dùng đang mở Chrome.
+    ///
+    /// Khi chạy nhiều phiên song song, mỗi phiên truyền thư mục profile riêng
+    /// qua <see cref="RunControl.ProfileDirectory"/> — Chrome không cho mở hai
+    /// persistent context trên cùng một thư mục.
     /// </summary>
-    private static string ProfileDirectory => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "QrLedgerReconciler",
-        "chrome-profile");
+    private static string DefaultProfileDirectory => ProfileSlotPool.DefaultDirectory;
+
+    private static string ResolveProfileDirectory(RunControl? control)
+        => string.IsNullOrWhiteSpace(control?.ProfileDirectory)
+            ? DefaultProfileDirectory
+            : control.ProfileDirectory;
 
     /// <summary>
-    /// Runs an operation using the application's persistent browser profile.
+    /// Runs an operation using the persistent browser profile of the session
+    /// carried by <paramref name="control"/> (or the default profile).
     /// </summary>
     /// <param name="control">
     /// Nếu truyền vào, "Dừng toàn bộ" sẽ đóng trình duyệt ngay lập tức: lệnh
@@ -64,9 +71,11 @@ internal static class BrowserContextFactory
 
         using var playwright = await Playwright.CreateAsync();
 
-        Directory.CreateDirectory(ProfileDirectory);
+        var profileDirectory = ResolveProfileDirectory(control);
 
-        var context = await LaunchPersistentContextAsync(playwright, headless);
+        Directory.CreateDirectory(profileDirectory);
+
+        var context = await LaunchPersistentContextAsync(playwright, headless, profileDirectory);
 
         context.SetDefaultTimeout(DefaultTimeoutMs);
 
@@ -97,7 +106,7 @@ internal static class BrowserContextFactory
         finally
         {
             // Không chờ vô hạn: nếu Chrome treo, CloseAsync không bao giờ trả về
-            // và RunExclusiveAsync không bao giờ thoát finally → toàn bộ UI bị
+            // và RunSessionAsync không bao giờ thoát finally → toàn bộ UI bị
             // khoá vĩnh viễn. Hết hạn thì bỏ qua, tác vụ Playwright sẽ tự dọn.
             try { await context.CloseAsync().WaitAsync(CloseTimeout); }
             catch { /* force stop đã đóng trước đó / quá hạn / context đã dispose */ }
@@ -126,12 +135,13 @@ internal static class BrowserContextFactory
     /// </summary>
     private static async Task<IBrowserContext> LaunchPersistentContextAsync(
         IPlaywright playwright,
-        bool headless)
+        bool headless,
+        string profileDirectory)
     {
         try
         {
             return await playwright.Chromium.LaunchPersistentContextAsync(
-                ProfileDirectory,
+                profileDirectory,
                 new BrowserTypeLaunchPersistentContextOptions
                 {
                     Headless = headless,
@@ -149,7 +159,8 @@ internal static class BrowserContextFactory
         {
             try
             {
-                return await LaunchBundledChromiumPersistentAsync(playwright, headless);
+                return await LaunchBundledChromiumPersistentAsync(
+                    playwright, headless, profileDirectory);
             }
             catch (Exception chromiumException)
             {
@@ -168,7 +179,8 @@ internal static class BrowserContextFactory
     /// </summary>
     private static async Task<IBrowserContext> LaunchBundledChromiumPersistentAsync(
         IPlaywright playwright,
-        bool headless)
+        bool headless,
+        string profileDirectory)
     {
         var browserDirectory = Path.Combine(
             AppContext.BaseDirectory,
@@ -188,7 +200,7 @@ internal static class BrowserContextFactory
             browserDirectory);
 
         return await playwright.Chromium.LaunchPersistentContextAsync(
-            ProfileDirectory,
+            profileDirectory,
             new BrowserTypeLaunchPersistentContextOptions
             {
                 Headless = headless,

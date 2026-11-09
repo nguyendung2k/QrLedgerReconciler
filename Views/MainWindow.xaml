@@ -61,6 +61,120 @@
             </Setter>
         </Style>
 
+        <!-- Nút nhỏ trên từng dòng phiên. Ẩn/hiện theo trạng thái phiên nên
+             Visibility gắn DataTrigger thay vì BoolToVis (CanExecute đã chặn
+             thao tác, nhưng giao diện gọn hơn khi chỉ hiện nút có nghĩa). -->
+
+        <!-- Tạm dừng: chỉ có nghĩa với phiên In công nợ đang chạy và chưa tạm dừng -->
+        <Style x:Key="SessionPauseButton" TargetType="Button" BasedOn="{StaticResource PauseButton}">
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="Padding" Value="12,0"/>
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="Margin" Value="0,0,8,0"/>
+            <Setter Property="Visibility" Value="Collapsed"/>
+            <Style.Triggers>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding IsBusy}" Value="True"/>
+                        <Condition Binding="{Binding IsPrintFunction}" Value="True"/>
+                        <Condition Binding="{Binding IsPaused}" Value="False"/>
+                    </MultiDataTrigger.Conditions>
+                    <Setter Property="Visibility" Value="Visible"/>
+                </MultiDataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- Tiếp tục: chỉ hiện khi phiên In đang tạm dừng -->
+        <Style x:Key="SessionResumeButton" TargetType="Button" BasedOn="{StaticResource ResumeButton}">
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="Padding" Value="12,0"/>
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="Margin" Value="0,0,8,0"/>
+            <Setter Property="Visibility" Value="Collapsed"/>
+            <Style.Triggers>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding IsBusy}" Value="True"/>
+                        <Condition Binding="{Binding IsPrintFunction}" Value="True"/>
+                        <Condition Binding="{Binding IsPaused}" Value="True"/>
+                    </MultiDataTrigger.Conditions>
+                    <Setter Property="Visibility" Value="Visible"/>
+                </MultiDataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- Kết thúc: hợp tác, dừng ở checkpoint kế tiếp (khác "Dừng ngay" ở màu) -->
+        <Style x:Key="SessionStopButton" TargetType="Button" BasedOn="{StaticResource WarningButton}">
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="Padding" Value="12,0"/>
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="Margin" Value="0,0,8,0"/>
+            <Setter Property="Visibility" Value="Collapsed"/>
+            <Style.Triggers>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding IsBusy}" Value="True"/>
+                        <Condition Binding="{Binding IsPrintFunction}" Value="True"/>
+                    </MultiDataTrigger.Conditions>
+                    <Setter Property="Visibility" Value="Visible"/>
+                </MultiDataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- Dừng ngay: huỷ token + đóng trình duyệt của riêng phiên này -->
+        <Style x:Key="SessionForceStopButton" TargetType="Button" BasedOn="{StaticResource StopButton}">
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="Padding" Value="12,0"/>
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="Margin" Value="0,0,8,0"/>
+            <Setter Property="Visibility" Value="Collapsed"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsBusy}" Value="True">
+                    <Setter Property="Visibility" Value="Visible"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- Nút đóng phiên: màu đỏ để phân biệt rõ với thao tác thường.
+             Chỉ hiện khi phiên đã rảnh (không đóng ngang lúc đang chạy). -->
+        <Style x:Key="SessionDismissButton" TargetType="Button" BasedOn="{StaticResource StopButton}">
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="Width" Value="30"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Margin" Value="0"/>
+            <Setter Property="Visibility" Value="Collapsed"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding CanDismiss}" Value="True">
+                    <Setter Property="Visibility" Value="Visible"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- Khung chọn phiên: bỏ nền/màu mặc định của ListBoxItem, chỉ vẽ vòng
+             viền tím quanh phiên đang được chọn để biết chức năng sẽ chạy ở đâu. -->
+        <Style x:Key="SessionItemContainer" TargetType="ListBoxItem">
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Margin" Value="0,0,0,8"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Ring" CornerRadius="12" BorderThickness="1.5"
+                                BorderBrush="Transparent" Padding="1">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Ring" Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- Hàng kết quả dạng nhãn : giá trị, gọn hơn 3 card riêng lẻ -->
         <Style x:Key="ResultLabel" TargetType="TextBlock">
             <Setter Property="FontSize" Value="12"/>
@@ -100,7 +214,7 @@
                         BorderBrush="{StaticResource BorderBrushLight}" BorderThickness="0,1,0,0"
                         Visibility="{Binding ShowStopAll, Converter={StaticResource BoolToVis}}">
                     <Button Height="40" Style="{StaticResource StopButton}" Margin="0"
-                            Content="Dừng tiến trình"
+                            Content="Dừng tất cả phiên"
                             Command="{Binding StopAllCommand}"/>
                 </Border>
 
@@ -260,13 +374,168 @@
                             </Button.Style>
                         </Button>
 
-                        <!-- Điều khiển in: chỉ hiện khi In công nợ đang chạy -->
-                        <UniformGrid Rows="1" Columns="3" Margin="0,10,0,0"
-                                     Visibility="{Binding ShowPrintControls, Converter={StaticResource BoolToVis}}">
-                            <Button Content="Tạm dừng" Style="{StaticResource PauseButton}" Command="{Binding PauseCommand}"/>
-                            <Button Content="Tiếp tục" Style="{StaticResource ResumeButton}" Command="{Binding ResumeCommand}"/>
-                            <Button Content="Kết thúc" Margin="0" Style="{StaticResource StopButton}" Command="{Binding StopCommand}"/>
-                        </UniformGrid>
+                        <!-- Chức năng sẽ chạy trong phiên nào — nhắc người dùng mở
+                             phiên mới khi muốn chạy song song. -->
+                        <TextBlock Text="{Binding RunTargetText}" Margin="2,6,0,0"
+                                   FontSize="11" TextWrapping="Wrap"
+                                   Foreground="{StaticResource TextTertiaryBrush}"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- ==================== PHIÊN LÀM VIỆC ==================== -->
+                <!-- Luôn hiện để còn nút "Phiên mới". Chức năng bấm Bắt đầu sẽ
+                     chạy trong phiên đang được chọn (viền tím). Phiên chạy xong
+                     giữ nguyên kết quả ở dòng cuối cho tới khi bị đóng. -->
+                <Border Style="{StaticResource Card}" Margin="0,10,0,0">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,8">
+                            <TextBlock Text="PHIÊN LÀM VIỆC" Style="{StaticResource SectionTitle}"
+                                       Margin="0" VerticalAlignment="Center"/>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Button Content="Phiên mới" Height="30" Padding="12,0"
+                                        FontSize="11.5" Margin="0,0,8,0"
+                                        Style="{StaticResource PrimaryButton}"
+                                        Command="{Binding NewSessionCommand}"
+                                        ToolTip="Mở phiên mới — các chức năng bấm sau đó chạy trong phiên mới"/>
+                                <Button Content="Đóng tất cả" Height="30" Padding="12,0"
+                                        FontSize="11.5" Margin="0"
+                                        Style="{StaticResource StopButton}"
+                                        Command="{Binding CloseAllSessionsCommand}"
+                                        ToolTip="Dừng các phiên đang chạy và đóng tất cả phiên"/>
+                            </StackPanel>
+                        </Grid>
+
+                        <TextBlock Text="Chưa có phiên nào. Bấm &quot;Phiên mới&quot; để bắt đầu."
+                                   FontSize="11.5" TextWrapping="Wrap"
+                                   Foreground="{StaticResource TextTertiaryBrush}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding HasSessions}" Value="False">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+
+                        <ListBox Background="Transparent" BorderThickness="0" Padding="0"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 Style="{StaticResource MenuListBox}"
+                                 ItemContainerStyle="{StaticResource SessionItemContainer}"
+                                 ItemsSource="{Binding Sessions}"
+                                 SelectedItem="{Binding CurrentSession, Mode=TwoWay}">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource InnerPanel}">
+                                        <StackPanel>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="{Binding Name}"
+                                                               FontSize="12.5" FontWeight="Bold"
+                                                               Foreground="{StaticResource AccentBrush}"
+                                                               VerticalAlignment="Center"/>
+                                                    <TextBlock Text="{Binding Title}"
+                                                               Margin="8,0,0,0"
+                                                               FontSize="12.5" FontWeight="SemiBold"
+                                                               Foreground="{StaticResource TextPrimaryBrush}"
+                                                               TextTrimming="CharacterEllipsis"
+                                                               VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                                <TextBlock Grid.Column="1" Text="{Binding StartedAtText}"
+                                                           Margin="10,0,0,0" FontSize="11"
+                                                           Foreground="{StaticResource TextTertiaryBrush}"
+                                                           VerticalAlignment="Center"/>
+                                            </Grid>
+
+                                            <TextBlock Text="{Binding StatusText}" Margin="0,4,0,0"
+                                                       FontSize="11.5" TextWrapping="Wrap"
+                                                       Foreground="{StaticResource TextSecondaryBrush}"/>
+
+                                            <!-- Lỗi của riêng phiên này (nếu có) -->
+                                            <TextBlock Text="{Binding LogText}" Margin="0,4,0,0"
+                                                       FontSize="11" TextWrapping="Wrap"
+                                                       Foreground="{StaticResource DangerBrush}"
+                                                       Visibility="{Binding HasLog, Converter={StaticResource BoolToVis}}"/>
+
+                                            <!-- Kết quả đối chiếu của riêng phiên này -->
+                                            <Border Background="#FFFFFF" CornerRadius="8"
+                                                    BorderBrush="{StaticResource BorderBrushLight}"
+                                                    BorderThickness="1" Padding="10,8" Margin="0,8,0,0"
+                                                    Visibility="{Binding HasResult, Converter={StaticResource BoolToVis}}">
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding Result.RangeText}" Margin="0,0,0,4"
+                                                               FontSize="11" TextWrapping="Wrap"
+                                                               Foreground="{StaticResource TextSecondaryBrush}"/>
+
+                                                    <Grid Margin="0,0,0,2"
+                                                          Visibility="{Binding Result.HasLedger, Converter={StaticResource BoolToVis}}">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                            <ColumnDefinition Width="*"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock Grid.Column="0" Text="Sổ cái" Style="{StaticResource ResultLabel}"/>
+                                                        <TextBlock Grid.Column="1" Text="{Binding Result.LedgerText}" Style="{StaticResource ResultValue}"/>
+                                                    </Grid>
+                                                    <Grid Margin="0,2,0,2"
+                                                          Visibility="{Binding Result.HasQr, Converter={StaticResource BoolToVis}}">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                            <ColumnDefinition Width="*"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock Grid.Column="0" Text="QR HDBank" Style="{StaticResource ResultLabel}"/>
+                                                        <TextBlock Grid.Column="1" Text="{Binding Result.QrText}" Style="{StaticResource ResultValue}"/>
+                                                    </Grid>
+                                                    <Separator Margin="0,4,0,6" Background="{StaticResource BorderBrushLight}"
+                                                               Visibility="{Binding Result.HasDifference, Converter={StaticResource BoolToVis}}"/>
+                                                    <TextBlock Text="{Binding Result.DifferenceText}" FontSize="13.5" FontWeight="Bold"
+                                                               Visibility="{Binding Result.HasDifference, Converter={StaticResource BoolToVis}}">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Foreground" Value="{StaticResource SuccessBrush}"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding Result.IsMatched}" Value="False">
+                                                                        <Setter Property="Foreground" Value="{StaticResource DangerBrush}"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                </StackPanel>
+                                            </Border>
+
+                                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                                <Button Content="Tạm dừng"
+                                                        Style="{StaticResource SessionPauseButton}"
+                                                        Command="{Binding PauseCommand}"
+                                                        ToolTip="Tạm dừng in hoá đơn của phiên này"/>
+                                                <Button Content="Tiếp tục"
+                                                        Style="{StaticResource SessionResumeButton}"
+                                                        Command="{Binding ResumeCommand}"
+                                                        ToolTip="Tiếp tục in hoá đơn của phiên này"/>
+                                                <Button Content="Kết thúc"
+                                                        Style="{StaticResource SessionStopButton}"
+                                                        Command="{Binding StopCommand}"
+                                                        ToolTip="Dừng sau khi in xong hoá đơn hiện tại"/>
+                                                <Button Content="Dừng ngay"
+                                                        Style="{StaticResource SessionForceStopButton}"
+                                                        Command="{Binding ForceStopCommand}"
+                                                        ToolTip="Đóng trình duyệt và dừng phiên này ngay lập tức"/>
+                                                <Button Content="&#x2715;"
+                                                        Style="{StaticResource SessionDismissButton}"
+                                                        Command="{Binding DismissCommand}"
+                                                        ToolTip="Đóng phiên này"/>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
                     </StackPanel>
                 </Border>
 
@@ -283,40 +552,6 @@
                                Foreground="{StaticResource AccentBrush}" FontWeight="SemiBold" FontSize="11.5"
                                Text="{Binding StatusText}" TextWrapping="Wrap"/>
                 </Grid>
-
-                <!-- Kết quả đối chiếu - chỉ hiển thị khi có dữ liệu -->
-                <Border Style="{StaticResource Card}" Margin="0,12,0,0"
-                        Visibility="{Binding HasResults, Converter={StaticResource BoolToVis}}">
-                    <StackPanel>
-                        <TextBlock Text="Kết quả đối chiếu" Style="{StaticResource SectionTitle}"/>
-
-                        <Grid Margin="0,0,0,4">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="Sổ cái" Style="{StaticResource ResultLabel}"/>
-                            <TextBlock Grid.Column="1" Text="{Binding LedgerText}" Style="{StaticResource ResultValue}"/>
-                        </Grid>
-
-                        <Grid Margin="0,4,0,4">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="QR HDBank" Style="{StaticResource ResultLabel}"/>
-                            <TextBlock Grid.Column="1" Text="{Binding QrText}" Style="{StaticResource ResultValue}"/>
-                        </Grid>
-
-                        <Separator Margin="0,6,0,8" Background="{StaticResource BorderBrushLight}"/>
-
-                        <TextBlock Text="{Binding DifferenceText}" FontSize="16" FontWeight="Bold"
-                                   Foreground="{Binding DifferenceColor}"/>
-
-                        <TextBlock Text="{Binding LogText}" Margin="0,8,0,0" FontSize="11.5"
-                                   Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap"/>
-                    </StackPanel>
-                </Border>
             </StackPanel>
         </ScrollViewer>
     </Grid>
