@@ -27,9 +27,10 @@ public sealed class RunControl : IDisposable
     public AppFunction Function { get; init; }
 
     /// <summary>
-    /// Thư mục profile Chrome riêng của phiên này. Mỗi phiên chạy song song phải
-    /// có thư mục riêng — Chrome không cho mở hai persistent context trên cùng
-    /// một profile. Null/rỗng = dùng profile mặc định của ứng dụng.
+    /// Thư mục profile Chrome riêng của LẦN CHẠY này. Mỗi lần chạy được cấp một
+    /// khe profile riêng (xem ProfileSlotPool) — có thể có nhiều lần chạy song
+    /// song trong cùng một phiên, và Chrome không cho mở hai persistent context
+    /// trên cùng một thư mục profile. Null/rỗng = dùng profile mặc định.
     /// </summary>
     public string? ProfileDirectory { get; init; }
 

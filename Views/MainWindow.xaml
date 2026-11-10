@@ -374,8 +374,9 @@
                             </Button.Style>
                         </Button>
 
-                        <!-- Chức năng sẽ chạy trong phiên nào — nhắc người dùng mở
-                             phiên mới khi muốn chạy song song. -->
+                        <!-- Chức năng sẽ chạy trong phiên nào. Phiên đang bận vẫn
+                             nhận thêm chức năng — chúng chạy song song, mỗi chức
+                             năng một dòng trạng thái riêng. -->
                         <TextBlock Text="{Binding RunTargetText}" Margin="2,6,0,0"
                                    FontSize="11" TextWrapping="Wrap"
                                    Foreground="{StaticResource TextTertiaryBrush}"/>
@@ -440,97 +441,131 @@
                                                                FontSize="12.5" FontWeight="Bold"
                                                                Foreground="{StaticResource AccentBrush}"
                                                                VerticalAlignment="Center"/>
-                                                    <TextBlock Text="{Binding Title}"
+                                                    <TextBlock Text="{Binding SummaryText}"
                                                                Margin="8,0,0,0"
-                                                               FontSize="12.5" FontWeight="SemiBold"
-                                                               Foreground="{StaticResource TextPrimaryBrush}"
+                                                               FontSize="11.5"
+                                                               Foreground="{StaticResource TextSecondaryBrush}"
                                                                TextTrimming="CharacterEllipsis"
                                                                VerticalAlignment="Center"/>
                                                 </StackPanel>
-                                                <TextBlock Grid.Column="1" Text="{Binding StartedAtText}"
-                                                           Margin="10,0,0,0" FontSize="11"
-                                                           Foreground="{StaticResource TextTertiaryBrush}"
-                                                           VerticalAlignment="Center"/>
-                                            </Grid>
-
-                                            <TextBlock Text="{Binding StatusText}" Margin="0,4,0,0"
-                                                       FontSize="11.5" TextWrapping="Wrap"
-                                                       Foreground="{StaticResource TextSecondaryBrush}"/>
-
-                                            <!-- Lỗi của riêng phiên này (nếu có) -->
-                                            <TextBlock Text="{Binding LogText}" Margin="0,4,0,0"
-                                                       FontSize="11" TextWrapping="Wrap"
-                                                       Foreground="{StaticResource DangerBrush}"
-                                                       Visibility="{Binding HasLog, Converter={StaticResource BoolToVis}}"/>
-
-                                            <!-- Kết quả đối chiếu của riêng phiên này -->
-                                            <Border Background="#FFFFFF" CornerRadius="8"
-                                                    BorderBrush="{StaticResource BorderBrushLight}"
-                                                    BorderThickness="1" Padding="10,8" Margin="0,8,0,0"
-                                                    Visibility="{Binding HasResult, Converter={StaticResource BoolToVis}}">
-                                                <StackPanel>
-                                                    <TextBlock Text="{Binding Result.RangeText}" Margin="0,0,0,4"
-                                                               FontSize="11" TextWrapping="Wrap"
-                                                               Foreground="{StaticResource TextSecondaryBrush}"/>
-
-                                                    <Grid Margin="0,0,0,2"
-                                                          Visibility="{Binding Result.HasLedger, Converter={StaticResource BoolToVis}}">
-                                                        <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition Width="Auto"/>
-                                                            <ColumnDefinition Width="*"/>
-                                                        </Grid.ColumnDefinitions>
-                                                        <TextBlock Grid.Column="0" Text="Sổ cái" Style="{StaticResource ResultLabel}"/>
-                                                        <TextBlock Grid.Column="1" Text="{Binding Result.LedgerText}" Style="{StaticResource ResultValue}"/>
-                                                    </Grid>
-                                                    <Grid Margin="0,2,0,2"
-                                                          Visibility="{Binding Result.HasQr, Converter={StaticResource BoolToVis}}">
-                                                        <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition Width="Auto"/>
-                                                            <ColumnDefinition Width="*"/>
-                                                        </Grid.ColumnDefinitions>
-                                                        <TextBlock Grid.Column="0" Text="QR HDBank" Style="{StaticResource ResultLabel}"/>
-                                                        <TextBlock Grid.Column="1" Text="{Binding Result.QrText}" Style="{StaticResource ResultValue}"/>
-                                                    </Grid>
-                                                    <Separator Margin="0,4,0,6" Background="{StaticResource BorderBrushLight}"
-                                                               Visibility="{Binding Result.HasDifference, Converter={StaticResource BoolToVis}}"/>
-                                                    <TextBlock Text="{Binding Result.DifferenceText}" FontSize="13.5" FontWeight="Bold"
-                                                               Visibility="{Binding Result.HasDifference, Converter={StaticResource BoolToVis}}">
-                                                        <TextBlock.Style>
-                                                            <Style TargetType="TextBlock">
-                                                                <Setter Property="Foreground" Value="{StaticResource SuccessBrush}"/>
-                                                                <Style.Triggers>
-                                                                    <DataTrigger Binding="{Binding Result.IsMatched}" Value="False">
-                                                                        <Setter Property="Foreground" Value="{StaticResource DangerBrush}"/>
-                                                                    </DataTrigger>
-                                                                </Style.Triggers>
-                                                            </Style>
-                                                        </TextBlock.Style>
-                                                    </TextBlock>
-                                                </StackPanel>
-                                            </Border>
-
-                                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                                                <Button Content="Tạm dừng"
-                                                        Style="{StaticResource SessionPauseButton}"
-                                                        Command="{Binding PauseCommand}"
-                                                        ToolTip="Tạm dừng in hoá đơn của phiên này"/>
-                                                <Button Content="Tiếp tục"
-                                                        Style="{StaticResource SessionResumeButton}"
-                                                        Command="{Binding ResumeCommand}"
-                                                        ToolTip="Tiếp tục in hoá đơn của phiên này"/>
-                                                <Button Content="Kết thúc"
-                                                        Style="{StaticResource SessionStopButton}"
-                                                        Command="{Binding StopCommand}"
-                                                        ToolTip="Dừng sau khi in xong hoá đơn hiện tại"/>
-                                                <Button Content="Dừng ngay"
-                                                        Style="{StaticResource SessionForceStopButton}"
-                                                        Command="{Binding ForceStopCommand}"
-                                                        ToolTip="Đóng trình duyệt và dừng phiên này ngay lập tức"/>
-                                                <Button Content="&#x2715;"
+                                                <Button Grid.Column="1" Content="&#x2715;"
                                                         Style="{StaticResource SessionDismissButton}"
                                                         Command="{Binding DismissCommand}"
                                                         ToolTip="Đóng phiên này"/>
-                                            </StackPanel>
+                                            </Grid>
+
+                                            <!-- Các lần chạy của phiên. Mỗi chức năng là một
+                                                 dòng riêng với tiến trình, lỗi và kết quả
+                                                 của chính nó — chạy song song không giẫm
+                                                 lên thông báo của nhau. -->
+                                            <ItemsControl ItemsSource="{Binding Tasks}"
+                                                          Margin="0,8,0,0">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Border Background="#FFFFFF" CornerRadius="8"
+                                                                BorderBrush="{StaticResource BorderBrushLight}"
+                                                                BorderThickness="1" Padding="10,8"
+                                                                Margin="0,0,0,6">
+                                                            <StackPanel>
+                                                                <Grid>
+                                                                    <Grid.ColumnDefinitions>
+                                                                        <ColumnDefinition Width="*"/>
+                                                                        <ColumnDefinition Width="Auto"/>
+                                                                    </Grid.ColumnDefinitions>
+                                                                    <TextBlock Text="{Binding Title}"
+                                                                               FontSize="12" FontWeight="SemiBold"
+                                                                               Foreground="{StaticResource TextPrimaryBrush}"
+                                                                               TextTrimming="CharacterEllipsis"
+                                                                               VerticalAlignment="Center"/>
+                                                                    <TextBlock Grid.Column="1"
+                                                                               Text="{Binding StartedAtText}"
+                                                                               Margin="10,0,0,0" FontSize="11"
+                                                                               Foreground="{StaticResource TextTertiaryBrush}"
+                                                                               VerticalAlignment="Center"/>
+                                                                </Grid>
+
+                                                                <TextBlock Text="{Binding StatusText}" Margin="0,4,0,0"
+                                                                           FontSize="11.5" TextWrapping="Wrap"
+                                                                           Foreground="{StaticResource TextSecondaryBrush}"/>
+
+                                                                <!-- Lỗi của riêng tác vụ này (nếu có) -->
+                                                                <TextBlock Text="{Binding LogText}" Margin="0,4,0,0"
+                                                                           FontSize="11" TextWrapping="Wrap"
+                                                                           Foreground="{StaticResource DangerBrush}"
+                                                                           Visibility="{Binding HasLog, Converter={StaticResource BoolToVis}}"/>
+
+                                                                <!-- Kết quả của riêng tác vụ này -->
+                                                                <Border Background="#F9FAFB" CornerRadius="6"
+                                                                        Padding="8,6" Margin="0,8,0,0"
+                                                                        Visibility="{Binding HasResult, Converter={StaticResource BoolToVis}}">
+                                                                    <StackPanel>
+                                                                        <TextBlock Text="{Binding Result.RangeText}" Margin="0,0,0,4"
+                                                                                   FontSize="11" TextWrapping="Wrap"
+                                                                                   Foreground="{StaticResource TextSecondaryBrush}"/>
+
+                                                                        <Grid Margin="0,0,0,2"
+                                                                              Visibility="{Binding Result.HasLedger, Converter={StaticResource BoolToVis}}">
+                                                                            <Grid.ColumnDefinitions>
+                                                                                <ColumnDefinition Width="Auto"/>
+                                                                                <ColumnDefinition Width="*"/>
+                                                                            </Grid.ColumnDefinitions>
+                                                                            <TextBlock Grid.Column="0" Text="Sổ cái" Style="{StaticResource ResultLabel}"/>
+                                                                            <TextBlock Grid.Column="1" Text="{Binding Result.LedgerText}" Style="{StaticResource ResultValue}"/>
+                                                                        </Grid>
+                                                                        <Grid Margin="0,2,0,2"
+                                                                              Visibility="{Binding Result.HasQr, Converter={StaticResource BoolToVis}}">
+                                                                            <Grid.ColumnDefinitions>
+                                                                                <ColumnDefinition Width="Auto"/>
+                                                                                <ColumnDefinition Width="*"/>
+                                                                            </Grid.ColumnDefinitions>
+                                                                            <TextBlock Grid.Column="0" Text="QR HDBank" Style="{StaticResource ResultLabel}"/>
+                                                                            <TextBlock Grid.Column="1" Text="{Binding Result.QrText}" Style="{StaticResource ResultValue}"/>
+                                                                        </Grid>
+                                                                        <Separator Margin="0,4,0,6" Background="{StaticResource BorderBrushLight}"
+                                                                                   Visibility="{Binding Result.HasDifference, Converter={StaticResource BoolToVis}}"/>
+                                                                        <TextBlock Text="{Binding Result.DifferenceText}" FontSize="13.5" FontWeight="Bold"
+                                                                                   Visibility="{Binding Result.HasDifference, Converter={StaticResource BoolToVis}}">
+                                                                            <TextBlock.Style>
+                                                                                <Style TargetType="TextBlock">
+                                                                                    <Setter Property="Foreground" Value="{StaticResource SuccessBrush}"/>
+                                                                                    <Style.Triggers>
+                                                                                        <DataTrigger Binding="{Binding Result.IsMatched}" Value="False">
+                                                                                            <Setter Property="Foreground" Value="{StaticResource DangerBrush}"/>
+                                                                                        </DataTrigger>
+                                                                                    </Style.Triggers>
+                                                                                </Style>
+                                                                            </TextBlock.Style>
+                                                                        </TextBlock>
+                                                                    </StackPanel>
+                                                                </Border>
+
+                                                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                                                    <Button Content="Tạm dừng"
+                                                                            Style="{StaticResource SessionPauseButton}"
+                                                                            Command="{Binding PauseCommand}"
+                                                                            ToolTip="Tạm dừng in hoá đơn của tác vụ này"/>
+                                                                    <Button Content="Tiếp tục"
+                                                                            Style="{StaticResource SessionResumeButton}"
+                                                                            Command="{Binding ResumeCommand}"
+                                                                            ToolTip="Tiếp tục in hoá đơn của tác vụ này"/>
+                                                                    <Button Content="Kết thúc"
+                                                                            Style="{StaticResource SessionStopButton}"
+                                                                            Command="{Binding StopCommand}"
+                                                                            ToolTip="Dừng sau khi in xong hoá đơn hiện tại"/>
+                                                                    <Button Content="Dừng ngay"
+                                                                            Style="{StaticResource SessionForceStopButton}"
+                                                                            Command="{Binding ForceStopCommand}"
+                                                                            ToolTip="Đóng trình duyệt và dừng tác vụ này ngay lập tức"/>
+                                                                    <Button Content="&#x2715;"
+                                                                            Style="{StaticResource SessionDismissButton}"
+                                                                            Command="{Binding DismissCommand}"
+                                                                            ToolTip="Đóng tác vụ này"/>
+                                                                </StackPanel>
+                                                            </StackPanel>
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
                                         </StackPanel>
                                     </Border>
                                 </DataTemplate>
@@ -538,20 +573,6 @@
                         </ListBox>
                     </StackPanel>
                 </Border>
-
-                <!-- Tiến trình -->
-                <Grid VerticalAlignment="Center" Margin="0,12,0,0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
-                    <ProgressBar Grid.Column="0" Width="150" Height="5" IsIndeterminate="True"
-                                 Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}"
-                                 Foreground="{StaticResource AccentBrush}" Background="#E5E7EB"/>
-                    <TextBlock Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center"
-                               Foreground="{StaticResource AccentBrush}" FontWeight="SemiBold" FontSize="11.5"
-                               Text="{Binding StatusText}" TextWrapping="Wrap"/>
-                </Grid>
             </StackPanel>
         </ScrollViewer>
     </Grid>

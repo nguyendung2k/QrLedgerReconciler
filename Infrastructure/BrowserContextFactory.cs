@@ -42,9 +42,10 @@ internal static class BrowserContextFactory
     /// (%LOCALAPPDATA%\Google\Chrome\User Data) để tránh xung đột khoá profile
     /// khi người dùng đang mở Chrome.
     ///
-    /// Khi chạy nhiều phiên song song, mỗi phiên truyền thư mục profile riêng
-    /// qua <see cref="RunControl.ProfileDirectory"/> — Chrome không cho mở hai
-    /// persistent context trên cùng một thư mục.
+    /// Mỗi lần chạy truyền thư mục profile riêng qua
+    /// <see cref="RunControl.ProfileDirectory"/> — trong một phiên có thể có
+    /// nhiều lần chạy song song, và Chrome không cho mở hai persistent context
+    /// trên cùng một thư mục.
     /// </summary>
     private static string DefaultProfileDirectory => ProfileSlotPool.DefaultDirectory;
 

@@ -1,27 +1,47 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 
 namespace QrLedgerReconciler.Infrastructure;
 
 /// <summary>
-/// Cấp phát thư mục profile Chrome cho từng phiên chạy song song.
+/// Cấp phát thư mục profile Chrome cho từng lần chạy.
 ///
 /// Chrome/Playwright chỉ cho mở MỘT persistent context trên cùng một thư mục
-/// profile, nên mỗi phiên cần một thư mục riêng. Pool dùng lại các "khe" theo
-/// thứ tự từ nhỏ đến lớn: phiên đầu tiên nhận "chrome-profile" (thư mục cũ,
-/// giữ nguyên cookie/đăng nhập đã lưu), các phiên tiếp theo nhận
-/// "chrome-profile-2", "chrome-profile-3", ...
+/// profile, mà trong một phiên có thể chạy nhiều chức năng cùng lúc — nên mỗi
+/// lần chạy cần một thư mục riêng. Pool dùng lại các "khe" theo thứ tự từ nhỏ
+/// đến lớn: lần chạy đầu nhận "chrome-profile" (thư mục cũ, giữ nguyên cookie
+/// đã lưu), các lần tiếp theo nhận "chrome-profile-2", "chrome-profile-3", ...
 ///
-/// Giữ số khe nhỏ nhất có thể để không sinh vô số thư mục profile trên đĩa.
+/// Khe vừa được trả về chưa dùng lại ngay: Chrome có thể còn đang thoát và giữ
+/// khoá thư mục (BrowserContextFactory chờ tối đa 15 giây rồi bỏ qua), nên có
+/// một khoảng "nguội" trước khi khe được cấp lại.
 /// </summary>
 internal sealed class ProfileSlotPool
 {
     private const string RootFolderName = "QrLedgerReconciler";
     private const string LegacyProfileFolderName = "chrome-profile";
 
-    /// <summary>Các khe đang được phiên nào đó sử dụng.</summary>
+    /// <summary>
+    /// Thời gian nguội sau khi trả khe — khớp với thời gian tối đa
+    /// BrowserContextFactory chờ Chrome đóng trước khi bỏ qua.
+    /// </summary>
+    private static readonly TimeSpan Cooldown = TimeSpan.FromSeconds(15);
+
+    /// <summary>
+    /// Số khe tối đa được phép tạo. Thời gian nguội khiến khe vừa trả chưa dùng
+    /// lại được ngay; nếu người dùng bấm dừng/chạy liên tục thì về lý thuyết sẽ
+    /// sinh vô số thư mục profile. Chạm trần thì dùng lại khe lâu nhất (chấp
+    /// nhận rủi ro khoá profile rất nhỏ thay vì phình ổ đĩa mãi).
+    /// </summary>
+    private const int MaxSlots = 8;
+
+    /// <summary>Các khe đang được lần chạy nào đó sử dụng.</summary>
     private readonly HashSet<int> _used = new();
+
+    /// <summary>Thời điểm trả khe gần nhất — khe mới chỉ dùng lại sau Cooldown.</summary>
+    private readonly Dictionary<int, DateTime> _releasedAt = new();
 
     private static string RootDirectory => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -38,14 +58,34 @@ internal sealed class ProfileSlotPool
     {
         lock (_used)
         {
-            var slot = 0;
-            while (_used.Contains(slot)) slot++;
-            _used.Add(slot);
-            return DirectoryForSlot(slot);
+            var now = DateTime.UtcNow;
+
+            // Ưu tiên khe nhỏ nhất đã "nguội" để không sinh vô số thư mục.
+            for (var slot = 0; slot < MaxSlots; slot++)
+            {
+                if (_used.Contains(slot)) continue;
+                if (_releasedAt.TryGetValue(slot, out var releasedAt) && now - releasedAt < Cooldown)
+                    continue;
+
+                _releasedAt.Remove(slot);
+                _used.Add(slot);
+                return DirectoryForSlot(slot);
+            }
+
+            // Tất cả khe còn "nóng" (vừa trả) — dùng khe đã nguội lâu nhất.
+            var fallback = Enumerable
+                .Range(0, MaxSlots)
+                .Where(slot => !_used.Contains(slot))
+                .OrderBy(slot => _releasedAt.TryGetValue(slot, out var at) ? at : DateTime.MinValue)
+                .FirstOrDefault();
+
+            _releasedAt.Remove(fallback);
+            _used.Add(fallback);
+            return DirectoryForSlot(fallback);
         }
     }
 
-    /// <summary>Trả khe về pool sau khi phiên chạy xong (hoặc thất bại).</summary>
+    /// <summary>Trả khe về pool sau khi lần chạy xong (hoặc thất bại).</summary>
     public void Release(string? directory)
     {
         if (string.IsNullOrWhiteSpace(directory)) return;
@@ -53,7 +93,11 @@ internal sealed class ProfileSlotPool
         var slot = SlotForDirectory(directory);
         if (slot < 0) return;
 
-        lock (_used) _used.Remove(slot);
+        lock (_used)
+        {
+            _used.Remove(slot);
+            _releasedAt[slot] = DateTime.UtcNow;
+        }
     }
 
     private static string DirectoryForSlot(int slot)

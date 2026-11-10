@@ -98,15 +98,20 @@ public class MainViewModel : INotifyPropertyChanged
 
 
     // ----- Phiên làm việc -----
-    // Chức năng chạy trong phiên đang chọn (CurrentSession). Bấm "Phiên mới" để
-    // mở thêm phiên → các lần bấm Bắt đầu sau đó chạy trong phiên mới. Muốn chạy
-    // song song thì mở nhiều phiên; làm tuần tự thì dùng lại đúng một dòng thay
-    // vì sinh thêm dòng cho mỗi lần chạy.
+    // Mỗi phiên là một NHÓM các lần chạy. Trong một phiên có thể chạy nhiều
+    // chức năng CÙNG LÚC: mỗi lần bấm Bắt đầu tạo thêm một RunTask riêng (Chrome,
+    // trạng thái, log, kết quả riêng). Bấm "Phiên mới" khi muốn tách nhóm khác.
     public ObservableCollection<RunSession> Sessions { get; } = new();
 
     private readonly ProfileSlotPool _profilePool = new();
 
-    /// <summary>Số phiên tối đa được mở — chặn mở quá nhiều Chrome cùng lúc.</summary>
+    /// <summary>
+    /// Số chức năng được chạy đồng thời tối đa trên toàn ứng dụng. Mỗi lần chạy
+    /// mở một Chrome riêng nên cần chặn trần để không làm kiệt tài nguyên máy.
+    /// </summary>
+    private const int MaxConcurrentTasks = 6;
+
+    /// <summary>Số phiên tối đa được mở — mỗi phiên là một nhóm lần chạy.</summary>
     private const int MaxSessions = 6;
 
     private int _sessionCounter;
@@ -130,10 +135,11 @@ public class MainViewModel : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// Có thể bấm Bắt đầu: phiên hiện tại đang rảnh. Khi chưa có phiên nào thì
-    /// vẫn cho bấm — RunSessionAsync tự mở phiên đầu tiên.
+    /// Còn chỗ để bấm Bắt đầu. Phiên đang chạy KHÔNG chặn chức năng khác — đó là
+    /// điểm chính của nhiều lần chạy song song trong cùng phiên; chỉ chặn khi
+    /// tổng số lần chạy đồng thời đã đạt trần.
     /// </summary>
-    public bool CanStartRun => CurrentSession is null || !CurrentSession.IsBusy;
+    public bool CanStartRun => ActiveTaskCount < MaxConcurrentTasks;
 
     /// <summary>Dòng nhỏ dưới nút Bắt đầu: chức năng sẽ chạy ở phiên nào.</summary>
     public string RunTargetText
@@ -141,17 +147,24 @@ public class MainViewModel : INotifyPropertyChanged
         get
         {
             var session = CurrentSession;
-            if (session is null) return "Chưa có phiên nào — bấm \"Phiên mới\" để mở.";
+            if (session is null)
+                return Sessions.Count == 0
+                    ? "Chưa có phiên nào — bấm \"Phiên mới\" để mở."
+                    : "Chọn một phiên trong danh sách để chạy chức năng.";
 
-            return session.IsBusy
-                ? $"{session.Name} đang chạy — bấm \"Phiên mới\" để chạy song song."
-                : $"Chức năng sẽ chạy trong {session.Name}.";
+            return $"Chức năng sẽ chạy trong {session.Name}" +
+                   (session.IsBusy
+                       ? $" (đang chạy {session.ActiveTaskCount} chức năng khác)."
+                       : ".");
         }
     }
 
     public bool IsRunning => Sessions.Any(s => s.IsBusy);
 
     public int ActiveSessionCount => Sessions.Count(s => s.IsBusy);
+
+    /// <summary>Tổng số chức năng đang chạy trên mọi phiên — dùng chặn trần.</summary>
+    public int ActiveTaskCount => Sessions.Sum(s => s.ActiveTaskCount);
 
     public bool HasSessions => Sessions.Count > 0;
 
@@ -391,16 +404,15 @@ public class MainViewModel : INotifyPropertyChanged
     {
         if (!TryGetRequest(out var req)) return;
 
-        await RunSessionAsync(AppFunction.GetLedger, "Đang lấy dữ liệu sổ cái...", async session =>
+        await RunSessionAsync(AppFunction.GetLedger, "Đang lấy dữ liệu sổ cái...", async task =>
         {
             var ledger = await _service.GetLedgerOnlyAsync(
-                req, session.SetStatus, session.ActiveControl,
+                req, task.SetStatus, task.ActiveControl,
                 _settings.IsHeadless(AppFunction.GetLedger));
 
-            // Chỉ phiên này có số sổ cái — không ghép với QR của phiên khác.
-            var result = new RunSessionResult(ledger, null, req.From, req.To);
-            SetSessionResult(session, result);
-            session.CompletedStatus = "Đã lấy dữ liệu sổ cái.";
+            // Chỉ tác vụ này có số sổ cái — không ghép với QR của tác vụ khác.
+            task.SetResult(new RunSessionResult(ledger, null, req.From, req.To));
+            task.CompletedStatus = "Đã lấy dữ liệu sổ cái.";
         });
     }
 
@@ -408,16 +420,15 @@ public class MainViewModel : INotifyPropertyChanged
     {
         if (!TryGetRequest(out var req)) return;
 
-        await RunSessionAsync(AppFunction.GetQr, "Đang lấy dữ liệu QR Code...", async session =>
+        await RunSessionAsync(AppFunction.GetQr, "Đang lấy dữ liệu QR Code...", async task =>
         {
             var qr = await _service.GetQrOnlyAsync(
-                req, session.SetStatus, session.ActiveControl,
+                req, task.SetStatus, task.ActiveControl,
                 _settings.IsHeadless(AppFunction.GetQr));
 
-            // Chỉ phiên này có số QR — không ghép với sổ cái của phiên khác.
-            var result = new RunSessionResult(null, qr, req.From, req.To);
-            SetSessionResult(session, result);
-            session.CompletedStatus = "Đã lấy dữ liệu QR Code.";
+            // Chỉ tác vụ này có số QR — không ghép với sổ cái của tác vụ khác.
+            task.SetResult(new RunSessionResult(null, qr, req.From, req.To));
+            task.CompletedStatus = "Đã lấy dữ liệu QR Code.";
         });
     }
 
@@ -425,15 +436,14 @@ public class MainViewModel : INotifyPropertyChanged
     {
         if (!TryGetRequest(out var req)) return;
 
-        await RunSessionAsync(AppFunction.Reconcile, "Đang kiểm tra dữ liệu...", async session =>
+        await RunSessionAsync(AppFunction.Reconcile, "Đang kiểm tra dữ liệu...", async task =>
         {
             var result = await _service.RunAsync(
-                req, session.SetStatus, session.ActiveControl,
+                req, task.SetStatus, task.ActiveControl,
                 _settings.IsHeadless(AppFunction.Reconcile));
 
-            SetSessionResult(session,
-                new RunSessionResult(result.LedgerTotal, result.QrTotal, req.From, req.To));
-            session.CompletedStatus = result.Difference == 0
+            task.SetResult(new RunSessionResult(result.LedgerTotal, result.QrTotal, req.From, req.To));
+            task.CompletedStatus = result.Difference == 0
                 ? "Đã đối chiếu khớp."
                 : "Đối chiếu có chênh lệch.";
         });
@@ -446,13 +456,13 @@ public class MainViewModel : INotifyPropertyChanged
         if (_showConfirm("Xác nhận", $"Thao tác sẽ xử lý từ {req.From:dd/MM/yyyy} đến {req.To:dd/MM/yyyy}.\n\nTiếp tục?") != MessageBoxResult.Yes)
             return;
 
-        await RunSessionAsync(AppFunction.ClearShift, "Đang Clear sổ giao ca...", async session =>
+        await RunSessionAsync(AppFunction.ClearShift, "Đang Clear sổ giao ca...", async task =>
         {
-            await _service.ClearShiftAsync(req, session.SetStatus, session.ActiveControl,
+            await _service.ClearShiftAsync(req, task.SetStatus, task.ActiveControl,
                 _settings.IsHeadless(AppFunction.ClearShift));
 
-            // Không bật popup khi xong: kết quả hiện ngay ở dòng trạng thái của phiên.
-            session.CompletedStatus = "Đã hoàn thành Clear sổ giao ca.";
+            // Không bật popup khi xong: kết quả hiện ngay ở dòng trạng thái của tác vụ.
+            task.CompletedStatus = "Đã hoàn thành Clear sổ giao ca.";
         });
     }
 
@@ -463,13 +473,13 @@ public class MainViewModel : INotifyPropertyChanged
         if (_showConfirm("Xác nhận", $"Sẽ in Bảng phân chia sản phẩm cho tất cả ca từ {req.From:dd/MM/yyyy} đến {req.To:dd/MM/yyyy}.\n\nTiếp tục?") != MessageBoxResult.Yes)
             return;
 
-        await RunSessionAsync(AppFunction.PrintShiftProductReport, "Đang in Bảng phân chia sản phẩm...", async session =>
+        await RunSessionAsync(AppFunction.PrintShiftProductReport, "Đang in Bảng phân chia sản phẩm...", async task =>
         {
             var service = new ShiftProductReportService();
-            await service.RunAsync(req, session.SetStatus, session.ActiveControl,
+            await service.RunAsync(req, task.SetStatus, task.ActiveControl,
                 _settings.IsHeadless(AppFunction.PrintShiftProductReport));
 
-            session.CompletedStatus = "Đã hoàn thành in Bảng phân chia sản phẩm.";
+            task.CompletedStatus = "Đã hoàn thành in Bảng phân chia sản phẩm.";
         });
     }
 
@@ -503,19 +513,19 @@ public class MainViewModel : INotifyPropertyChanged
             UserName.Trim(), Password, toDate.AddDays(-1).Date, toDate);
 
         await RunSessionAsync(AppFunction.ClearDebt,
-            $"Đang clear công nợ tháng {toDate:MM/yyyy}...", async session =>
+            $"Đang clear công nợ tháng {toDate:MM/yyyy}...", async task =>
         {
             var service = new ClearDebtService();
-            var result = await service.RunAsync(request, session.SetStatus, session.ActiveControl,
+            var result = await service.RunAsync(request, task.SetStatus, task.ActiveControl,
                 _settings.IsHeadless(AppFunction.ClearDebt));
 
-            // Không popup: trạng thái cuối của dòng phiên đã nêu số khách + số lỗi.
-            // Chi tiết lỗi (nếu có) ghi vào dòng log của phiên.
-            session.CompletedStatus =
+            // Không popup: trạng thái cuối của dòng tác vụ đã nêu số khách + số lỗi.
+            // Chi tiết lỗi (nếu có) ghi vào dòng log của tác vụ.
+            task.CompletedStatus =
                 $"Clear xong {result.SuccessCount} khách, {result.Errors.Count} lỗi.";
 
             if (result.Errors.Count > 0)
-                session.Log(string.Join("\n", result.Errors));
+                task.Log(string.Join("\n", result.Errors));
         });
     }
 
@@ -552,18 +562,18 @@ public class MainViewModel : INotifyPropertyChanged
         // không bị ảnh hưởng nếu người dùng đổi lựa chọn trên form sau đó.
         var documentType = DocumentType;
 
-        await RunSessionAsync(AppFunction.PrintDebtInvoice, "Đang in hoá đơn công nợ...", async session =>
+        await RunSessionAsync(AppFunction.PrintDebtInvoice, "Đang in hoá đơn công nợ...", async task =>
         {
             var service = new InvoicePrintingService();
             await service.PrintDebtInvoicesAsync(
                 req,
                 customerCode.Trim(),
-                session.SetStatus,
-                session.ActiveControl,
+                task.SetStatus,
+                task.ActiveControl,
                 documentType,
                 _settings.IsHeadless(AppFunction.PrintDebtInvoice));
 
-            session.CompletedStatus = "Đã in xong tất cả hoá đơn công nợ.";
+            task.CompletedStatus = "Đã in xong tất cả hoá đơn công nợ.";
         });
     }
 
@@ -583,15 +593,15 @@ public class MainViewModel : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// Chạy chức năng đang chọn trong PHIÊN HIỆN TẠI (CurrentSession). Không tự
-    /// tạo phiên mới mỗi lần bấm Bắt đầu — phiên mới chỉ được mở bằng nút "Phiên
-    /// mới". Nhờ vậy bấm nhiều chức năng liên tiếp vẫn gọn trong một dòng; muốn
-    /// chạy song song thì mở thêm phiên.
+    /// Chạy một chức năng trong PHIÊN HIỆN TẠI (CurrentSession). Mỗi lần bấm Bắt
+    /// đầu thêm một RunTask vào phiên — nhiều chức năng có thể chạy ĐỒNG THỜI
+    /// trong cùng một phiên, mỗi cái có Chrome/trạng thái/log/kết quả riêng.
+    /// Phiên mới chỉ được mở bằng nút "Phiên mới".
     /// </summary>
     private async Task RunSessionAsync(
         AppFunction function,
         string initialStatus,
-        Func<RunSession, Task> operation)
+        Func<RunTask, Task> operation)
     {
         var session = CurrentSession;
         if (session is null)
@@ -603,22 +613,34 @@ public class MainViewModel : INotifyPropertyChanged
             if (session is null) return;
         }
 
-        if (session.IsBusy)
+        if (ActiveTaskCount >= MaxConcurrentTasks)
         {
-            _showMessage($"{session.Name} đang chạy. Bấm \"Phiên mới\" để chạy song song.");
+            _showMessage($"Đang chạy tối đa {MaxConcurrentTasks} chức năng cùng lúc. " +
+                         "Hãy đợi bớt hoặc dừng một chức năng.");
             return;
         }
+
+        // Mỗi lần chạy một khe profile riêng: có thể chạy cùng chức năng với hai
+        // tài khoản khác nhau, và Chrome không cho mở hai persistent context
+        // trên cùng một thư mục profile.
+        var profileDirectory = _profilePool.Acquire();
 
         // RunControl MỚI cho mỗi lần chạy: CancellationTokenSource chỉ Cancel()
         // được một lần nên không tái sử dụng giữa các chức năng trong cùng phiên.
         var control = new RunControl
         {
             Function = function,
-            ProfileDirectory = session.ProfileDirectory
+            ProfileDirectory = profileDirectory
         };
 
         var title = $"{function.DisplayName()} · {SelectedAccountName}";
-        session.BeginRun(control, function, title, initialStatus);
+        var task = new RunTask(control, function, title, initialStatus)
+        {
+            ProfileDirectory = profileDirectory
+        };
+
+        task.DismissRequested += OnTaskDismissRequested;
+        session.AddTask(task);
         NotifyRunStateChanged();
 
         // Trạng thái cuối phải phản ánh đúng kết quả — trước đây lỗi vẫn ghi
@@ -627,9 +649,9 @@ public class MainViewModel : INotifyPropertyChanged
 
         try
         {
-            await operation(session);
+            await operation(task);
         }
-        catch (Exception) when (session.ActiveControl.ForceStopRequested)
+        catch (Exception) when (task.Control?.ForceStopRequested == true)
         {
             // Người dùng đã bấm Dừng. Khi ForceStop đóng trình duyệt, lỗi thật sự
             // ném ra có thể là PlaywrightException đã bị service bọc thành
@@ -642,8 +664,8 @@ public class MainViewModel : INotifyPropertyChanged
         }
         catch (Exception ex)
         {
-            // Lỗi hiện ngay trong dòng phiên — không bật popup làm gián đoạn.
-            session.Log(ex.Message);
+            // Lỗi hiện ngay trong dòng tác vụ — không bật popup làm gián đoạn.
+            task.Log(ex.Message);
             finalStatus = "Có lỗi xảy ra.";
         }
         finally
@@ -651,11 +673,16 @@ public class MainViewModel : INotifyPropertyChanged
             // Chức năng có kết quả tóm tắt riêng (vd Clear công nợ) thì hiện nó;
             // còn lại dùng trạng thái kết thúc chung. Finish() cũng Dispose
             // RunControl vì từ đây không còn ai dùng token này.
-            session.Finish(session.CompletedStatus ?? finalStatus);
+            task.Finish(task.CompletedStatus ?? finalStatus);
 
-            if (session.CloseWhenFinished)
+            // Trả khe profile ngay khi tác vụ xong: trình duyệt đã đóng (service
+            // đóng context trong finally của nó trước khi trả về), nên khe dùng
+            // lại được cho lần chạy kế tiếp thay vì bị giữ tới lúc đóng dòng.
+            ReleaseProfile(task);
+
+            if (session.CloseWhenFinished && !session.IsBusy)
             {
-                // "Đóng tất cả": phiên đang chạy được đánh dấu, dừng xong thì đóng.
+                // "Đóng tất cả" đã yêu cầu đóng phiên; tác vụ cuối vừa xong.
                 session.CloseWhenFinished = false;
                 CloseSessionSilently(session);
             }
@@ -664,7 +691,51 @@ public class MainViewModel : INotifyPropertyChanged
         }
     }
 
-    /// <summary>Bỏ phiên khỏi danh sách + nhả khe profile; gọi ngay trong finally.</summary>
+    /// <summary>
+    /// Trả khe profile của tác vụ về pool. Gọi được nhiều lần: sau lần đầu
+    /// <see cref="RunTask.ProfileDirectory"/> đã null nên các lần sau là no-op.
+    /// </summary>
+    private void ReleaseProfile(RunTask task)
+    {
+        if (task.ProfileDirectory is null) return;
+
+        _profilePool.Release(task.ProfileDirectory);
+        task.ProfileDirectory = null;
+    }
+
+    /// <summary>
+    /// Bỏ một tác vụ đã xong khỏi phiên + nhả khe profile. Phiên không còn tác
+    /// vụ nào thì tự đóng luôn.
+    /// </summary>
+    private void CloseTaskSilently(RunSession session, RunTask task)
+    {
+        // Kiểm tra trước khi gỡ sự kiện: tác vụ đang chạy không được đóng ngang.
+        if (task.IsBusy || !session.Tasks.Contains(task)) return;
+
+        task.DismissRequested -= OnTaskDismissRequested;
+
+        if (!session.RemoveTask(task)) return;
+
+        ReleaseProfile(task);
+
+        if (!session.HasTasks)
+            CloseSessionSilently(session);
+    }
+
+    /// <summary>Người dùng bấm "X" trên một tác vụ → đóng riêng tác vụ đó.</summary>
+    private void OnTaskDismissRequested(object? sender, EventArgs e)
+    {
+        if (sender is not RunTask task) return;
+
+        var session = Sessions.FirstOrDefault(s => s.Tasks.Contains(task));
+        if (session is null) return;
+
+        // Nút X chỉ bấm được khi tác vụ rảnh; tác vụ đang chạy phải Dừng ngay trước.
+        CloseTaskSilently(session, task);
+        NotifyRunStateChanged();
+    }
+
+    /// <summary>Bỏ phiên khỏi danh sách + nhả khe profile của mọi tác vụ còn lại.</summary>
     private void CloseSessionSilently(RunSession session)
     {
         session.DismissRequested -= OnSessionDismissRequested;
@@ -675,7 +746,14 @@ public class MainViewModel : INotifyPropertyChanged
         var wasCurrent = ReferenceEquals(CurrentSession, session);
 
         Sessions.Remove(session);
-        _profilePool.Release(session.ProfileDirectory);
+
+        foreach (var task in session.Tasks.ToList())
+        {
+            task.DismissRequested -= OnTaskDismissRequested;
+            if (!session.RemoveTask(task)) continue;
+
+            ReleaseProfile(task);
+        }
 
         // Phiên bị đóng là phiên đang chọn (hoặc không còn phiên nào được chọn)
         // → chọn lại phiên cuối cùng còn lại để Bắt đầu có đích rõ ràng.
@@ -683,12 +761,12 @@ public class MainViewModel : INotifyPropertyChanged
             CurrentSession = Sessions.LastOrDefault();
     }
 
-    /// <summary>Người dùng bấm "X" trên dòng phiên → đóng phiên đó.</summary>
+    /// <summary>Người dùng bấm "X" trên dòng phiên → đóng cả phiên đó.</summary>
     private void OnSessionDismissRequested(object? sender, EventArgs e)
     {
         if (sender is not RunSession session) return;
 
-        // Nút X chỉ bấm được khi phiên rảnh; phiên đang chạy phải Dừng ngay trước.
+        // Nút X chỉ bấm được khi mọi tác vụ trong phiên đã dừng.
         if (session.IsBusy) return;
 
         CloseSessionSilently(session);
@@ -696,9 +774,8 @@ public class MainViewModel : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// Mở phiên mới và đặt làm phiên hiện tại — các lần bấm Bắt đầu sau đó chạy
-    /// trong phiên này. Cấp khe profile ngay khi tạo để mọi chức năng của phiên
-    /// dùng chung cookie đăng nhập EGAS.
+    /// Mở phiên mới và đặt làm phiên hiện tại — các lần bấm Bắt đầu sau đó thêm
+    /// tác vụ vào phiên này.
     /// </summary>
     private void ExecuteNewSession()
     {
@@ -708,10 +785,7 @@ public class MainViewModel : INotifyPropertyChanged
             return;
         }
 
-        var session = new RunSession(++_sessionCounter)
-        {
-            ProfileDirectory = _profilePool.Acquire()
-        };
+        var session = new RunSession(++_sessionCounter);
         session.DismissRequested += OnSessionDismissRequested;
         session.PropertyChanged += OnSessionPropertyChanged;
 
@@ -726,20 +800,22 @@ public class MainViewModel : INotifyPropertyChanged
     /// </summary>
     private void OnSessionPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is not (nameof(RunSession.IsBusy) or nameof(RunSession.IsPaused))) return;
+        if (e.PropertyName is not (nameof(RunSession.IsBusy) or nameof(RunSession.ActiveTaskCount))) return;
 
         Notify(nameof(CanStartRun));
         Notify(nameof(RunTargetText));
         Notify(nameof(IsRunning));
         Notify(nameof(ActiveSessionCount));
+        Notify(nameof(ActiveTaskCount));
+        Notify(nameof(HasSessions));
         Notify(nameof(CanStopAll));
         Notify(nameof(ShowStopAll));
         CommandManager.InvalidateRequerySuggested();
     }
 
     /// <summary>
-    /// "Đóng tất cả phiên": phiên rảnh đóng ngay; phiên đang chạy được buộc dừng
-    /// và tự đóng khi chức năng kết thúc (xem RunSessionAsync.finally).
+    /// "Đóng tất cả phiên": phiên rảnh đóng ngay; phiên đang chạy được đánh dấu,
+    /// buộc dừng mọi tác vụ và tự đóng khi tác vụ cuối kết thúc (xem RunSessionAsync.finally).
     /// </summary>
     private void ExecuteCloseAllSessions()
     {
@@ -768,14 +844,15 @@ public class MainViewModel : INotifyPropertyChanged
     {
         IsBusy = IsRunning;
 
-        // Dòng trạng thái chung chỉ tóm tắt số phiên; tiến trình chi tiết nằm ở
-        // từng dòng trong danh sách phiên.
-        StatusText = ActiveSessionCount > 0
-            ? $"Đang chạy {ActiveSessionCount} phiên."
-            : HasSessions ? "Không có phiên nào đang chạy." : string.Empty;
+        // Dòng trạng thái chung chỉ tóm tắt; tiến trình chi tiết nằm ở từng
+        // dòng tác vụ trong danh sách phiên.
+        StatusText = ActiveTaskCount > 0
+            ? $"Đang chạy {ActiveTaskCount} chức năng ở {ActiveSessionCount} phiên."
+            : HasSessions ? "Không có chức năng nào đang chạy." : string.Empty;
 
         Notify(nameof(IsRunning));
         Notify(nameof(ActiveSessionCount));
+        Notify(nameof(ActiveTaskCount));
         Notify(nameof(HasSessions));
         Notify(nameof(CanEditInputs));
         Notify(nameof(CanEditCustomerCode));
@@ -806,12 +883,6 @@ public class MainViewModel : INotifyPropertyChanged
     {
         _showMessage(message);
         return false;
-    }
-
-    private void SetSessionResult(RunSession session, RunSessionResult result)
-    {
-        // Kết quả chỉ ghi vào chính phiên này; mỗi dòng hiện kết quả của riêng mình.
-        session.SetResult(result);
     }
 
     private void SetProperty<T>(ref T field, T value, [CallerMemberName] string propertyName = "")
