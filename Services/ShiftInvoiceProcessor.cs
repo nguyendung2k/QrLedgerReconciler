@@ -18,12 +18,13 @@ internal static class ShiftInvoiceProcessor
         IBrowserContext context,
         IPage page,
         DateTime day,
+        string egasBaseUrl,
         Action<string> status,
         RunControl control)
     {
         status($"Ngày {day:dd/MM/yyyy}");
 
-        await OpenHomeAsync(page, day, status);
+        await OpenHomeAsync(page, day, egasBaseUrl, status);
 
         var shifts = await GetShiftListWithColorAsync(page);
 
@@ -56,7 +57,7 @@ internal static class ShiftInvoiceProcessor
             // Ca đầu dùng danh sách đang mở; ca sau mở lại danh sách theo ngày.
             if (!isFirst)
             {
-                await OpenHomeAsync(page, day, status);
+                await OpenHomeAsync(page, day, egasBaseUrl, status);
             }
 
             isFirst = false;
@@ -84,20 +85,32 @@ internal static class ShiftInvoiceProcessor
         await OpenShiftMenuAsync(page);
 
         var popup = await OpenInvoiceWindowAsync(context, page);
-        await popup.WaitForLoadStateAsync(LoadState.DOMContentLoaded);
+        try
+        {
+            await popup.WaitForLoadStateAsync(LoadState.DOMContentLoaded);
 
-        // Xử lý lần lượt theo yêu cầu
-        status("Tick & Gửi lại");
-        await CheckResendAsync(popup);
-        await SendAgainAsync(popup);
+            // Chờ đúng form của ca hiện tại. Khi mở ca thứ hai, EGAS thường
+            // mất thêm thời gian dựng lại popup dù DOMContentLoaded đã xong.
+            await popup.Locator("input[value='Gửi lại']").WaitForAsync(new() { Timeout = 10000 });
+            await popup.Locator("input[value='Cập nhật']").WaitForAsync(new() { Timeout = 10000 });
 
-        status("Tick & Cập nhật");
-        await CheckUpdateAsync(popup);
-        await UpdateInvoiceAsync(context, popup, status);
+            status("Tick & Gửi lại");
+            await CheckResendAsync(popup);
+            await SendAgainAsync(popup);
 
-        await popup.CloseAsync();
-        await page.BringToFrontAsync();
-        status($"Hoàn thành ca {shiftInfo.Shift}");
+            status("Tick & Cập nhật");
+            await CheckUpdateAsync(popup);
+            await UpdateInvoiceAsync(context, popup, status);
+
+            status($"Hoàn thành ca {shiftInfo.Shift}");
+        }
+        finally
+        {
+            if (!popup.IsClosed)
+                await popup.CloseAsync();
+
+            await page.BringToFrontAsync();
+        }
     }
 
     // ====================== TỐI ƯU POPUP ======================
@@ -192,9 +205,9 @@ internal static class ShiftInvoiceProcessor
     }
 
     // ====================== HỖ TRỢ KHÁC ======================
-    private static async Task OpenHomeAsync(IPage page, DateTime day, Action<string> status)
+    private static async Task OpenHomeAsync(IPage page, DateTime day, string egasBaseUrl, Action<string> status)
     {
-        await page.GotoAsync($"{EgasEndpoints.BaseUrl}/UHome/UHome.aspx",
+        await page.GotoAsync($"{egasBaseUrl}/UHome/UHome.aspx",
             new() { WaitUntil = WaitUntilState.DOMContentLoaded });
 
         var dateInput = page.Locator("input[name='viewdate']");
@@ -213,13 +226,16 @@ internal static class ShiftInvoiceProcessor
 
     private static async Task SendAgainAsync(IPage popup)
     {
-        await popup.Locator("input[value='Gửi lại']").ClickAsync();
+        var button = popup.Locator("input[value='Gửi lại']");
+        await button.WaitForAsync(new() { State = WaitForSelectorState.Visible, Timeout = 10000 });
+        await button.ClickAsync();
         await popup.WaitForTimeoutAsync(ActionWaitMs);
     }
 
     private static async Task CheckResendAsync(IPage popup)
     {
         var cb = popup.Locator("//input[@value='Gửi lại']/following-sibling::input[@type='checkbox']");
+        await cb.WaitForAsync(new() { State = WaitForSelectorState.Attached, Timeout = 10000 });
         if (!await cb.IsCheckedAsync())
             await cb.CheckAsync();
     }
@@ -227,6 +243,7 @@ internal static class ShiftInvoiceProcessor
     private static async Task CheckUpdateAsync(IPage popup)
     {
         var cb = popup.Locator("//input[@value='Cập nhật']/following-sibling::input[@type='checkbox']");
+        await cb.WaitForAsync(new() { State = WaitForSelectorState.Attached, Timeout = 10000 });
         if (!await cb.IsCheckedAsync())
             await cb.CheckAsync();
     }

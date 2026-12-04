@@ -14,7 +14,10 @@ namespace QrLedgerReconciler.ViewModels;
 /// <see cref="RunSession"/>: mỗi tác vụ có RunControl, trình duyệt Chrome,
 /// trạng thái và kết quả riêng nên thông báo/kết quả không giẫm lên nhau.
 /// Tác vụ đã xong vẫn nằm lại trong phiên để người dùng xem kết quả, cho tới
-/// khi bấm nút đóng của chính tác vụ đó.
+/// khi được tích chọn và đóng bằng nút đóng DUY NHẤT ở đầu khung phiên. Tác vụ
+/// đã đóng bị bỏ hẳn khỏi phiên (chiếm lại bộ nhớ và khe profile), không giữ
+/// lại dạng ẩn. Không còn nút dừng riêng trên dòng tác vụ: đóng một tác vụ
+/// đang chạy nghĩa là dừng ngay rồi xoá (xem MainViewModel.RemoveTaskCompletely).
 /// </summary>
 public sealed class RunTask : INotifyPropertyChanged
 {
@@ -36,16 +39,9 @@ public sealed class RunTask : INotifyPropertyChanged
             () => IsBusy && IsPrintFunction && !IsPaused);
         ResumeCommand = new RelayCommand(ExecuteResume,
             () => IsBusy && IsPrintFunction && IsPaused);
-        StopCommand = new RelayCommand(ExecuteStop,
-            () => IsBusy && IsPrintFunction);
-        ForceStopCommand = new RelayCommand(ExecuteForceStop, () => IsBusy);
-        DismissCommand = new RelayCommand(ExecuteDismiss, () => CanDismiss);
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
-
-    /// <summary>Người dùng bấm nút đóng của tác vụ này.</summary>
-    public event EventHandler? DismissRequested;
 
     public AppFunction Function { get; }
 
@@ -74,6 +70,16 @@ public sealed class RunTask : INotifyPropertyChanged
     /// <summary>Tác vụ đang chạy.</summary>
     public bool IsBusy => _control is not null;
 
+    /// <summary>
+    /// Tác vụ đã bị xoá khỏi phiên (người dùng bấm Đóng). Lúc này operation
+    /// không còn được chờ, nhưng cần biết để lần kết thúc đến sau đó không đổi
+    /// trạng thái hay ghi log vào một dòng đã không còn hiển thị.
+    /// </summary>
+    public bool IsClosed { get; private set; }
+
+    /// <summary>MainViewModel đánh dấu tác vụ đã bị xoá khỏi phiên.</summary>
+    public void MarkClosed() => IsClosed = true;
+
     /// <summary>Tạm dừng / Tiếp tục / Kết thúc chỉ có nghĩa với In công nợ.</summary>
     public bool IsPrintFunction => Function == AppFunction.PrintDebtInvoice;
 
@@ -81,6 +87,18 @@ public sealed class RunTask : INotifyPropertyChanged
 
     /// <summary>Đóng tác vụ khi đã rảnh — không đóng ngang lúc đang chạy.</summary>
     public bool CanDismiss => !IsBusy;
+
+    private bool _isSelected;
+
+    /// <summary>
+    /// Dòng tác vụ được tích để đóng bằng nút đóng duy nhất của phiên. Phiên
+    /// theo dõi thay đổi cờ này để bật/tắt nút "Đóng mục đã chọn".
+    /// </summary>
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set => SetProperty(ref _isSelected, value);
+    }
 
     private string _statusText = string.Empty;
     /// <summary>Dòng trạng thái riêng của tác vụ này (tiến trình → kết quả cuối).</summary>
@@ -115,9 +133,6 @@ public sealed class RunTask : INotifyPropertyChanged
 
     public ICommand PauseCommand { get; }
     public ICommand ResumeCommand { get; }
-    public ICommand StopCommand { get; }
-    public ICommand ForceStopCommand { get; }
-    public ICommand DismissCommand { get; }
 
     /// <summary>
     /// Kết quả tóm tắt do chức năng tự đặt (vd "Clear xong 12 khách, 0 lỗi").
@@ -154,11 +169,18 @@ public sealed class RunTask : INotifyPropertyChanged
         Notify(nameof(HasResult));
     }
 
-    /// <summary>Nút "Dừng tất cả phiên" của cửa sổ chính dừng riêng tác vụ này.</summary>
+    /// <summary>
+    /// Dừng ngay tác vụ từ bên ngoài (nút "Đóng" của phiên / "Đóng mục đã
+    /// chọn"): huỷ token + đóng trình duyệt của riêng tác vụ này.
+    /// Không còn nút Dừng riêng trên dòng tác vụ.
+    /// </summary>
     public void ForceStopFromOutside()
     {
-        if (!IsBusy) return;
-        ExecuteForceStop();
+        if (_control is null) return;
+
+        StatusText = "Đang dừng ngay...";
+        _control.ForceStop();
+        CommandManager.InvalidateRequerySuggested();
     }
 
     private void ExecutePause()
@@ -174,25 +196,6 @@ public sealed class RunTask : INotifyPropertyChanged
         Notify(nameof(IsPaused));
         CommandManager.InvalidateRequerySuggested();
     }
-
-    private void ExecuteStop()
-    {
-        _control?.Stop();
-        StatusText = "Đang dừng...";
-        CommandManager.InvalidateRequerySuggested();
-    }
-
-    /// <summary>Dừng ngay: huỷ token + đóng trình duyệt của riêng tác vụ này.</summary>
-    private void ExecuteForceStop()
-    {
-        if (_control is null) return;
-
-        StatusText = "Đang dừng ngay...";
-        _control.ForceStop();
-        CommandManager.InvalidateRequerySuggested();
-    }
-
-    private void ExecuteDismiss() => DismissRequested?.Invoke(this, EventArgs.Empty);
 
     private void SetProperty<T>(ref T field, T value, [CallerMemberName] string propertyName = "")
     {

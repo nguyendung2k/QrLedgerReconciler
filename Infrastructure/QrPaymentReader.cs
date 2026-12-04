@@ -24,6 +24,9 @@ public sealed class QrPaymentReader
     private const int DefaultTimeoutMs = 60_000;
     private const int NewPageTimeoutMs = 30_000;
 
+    private const string QuanLyYeuCauUrl =
+        "https://cards.hdbank.com.vn/trasoat/QuanLyYeuCau";
+
     // ============================================================
     // LOG FILE
     // ============================================================
@@ -49,6 +52,12 @@ public sealed class QrPaymentReader
             RegexOptions.IgnoreCase |
             RegexOptions.Compiled);
 
+    private static readonly Regex LoginPageRegex =
+        new(
+            @"cards\.hdbank\.com\.vn/trasoat/Login",
+            RegexOptions.IgnoreCase |
+            RegexOptions.Compiled);
+
     private static readonly Regex QrIndexRegex =
         new(
             @"cards\.hdbank\.com\.vn/trasoat/HDBPortal/PLXPaymentByQR/Index",
@@ -69,8 +78,10 @@ public sealed class QrPaymentReader
         IBrowserContext context,
         IPage egasHome,
         ReconciliationRequest request,
+        string egasBaseUrl,
         CancellationToken token = default)
     {
+        token.ThrowIfCancellationRequested();
         if (context == null)
             throw new ArgumentNullException(nameof(context));
 
@@ -107,7 +118,7 @@ public sealed class QrPaymentReader
             // ====================================================
 
             var ktmHomeUrl =
-                $"{EgasEndpoints.BaseUrl}/KTMHomePage.aspx";
+                $"{egasBaseUrl}/KTMHomePage.aspx";
 
             Log("[2] Mở KTM Home:");
             Log($"    {ktmHomeUrl}");
@@ -154,7 +165,7 @@ public sealed class QrPaymentReader
             // ====================================================
 
             var svrHubUrl =
-                $"{EgasEndpoints.BaseUrl}/Utils/SvrHub.aspx?pageindex=KTM_TransCheck";
+                $"{egasBaseUrl}/Utils/SvrHub.aspx?pageindex=KTM_TransCheck";
 
             Log("[4] Mở SvrHub:");
             Log($"    {svrHubUrl}");
@@ -306,20 +317,41 @@ public sealed class QrPaymentReader
             // 10. BẮT PAGE MỚI - QR INDEX
             // ====================================================
 
-            var qrIndexPage =
-                await WaitForNewPageByUrlAsync(
-                    context,
-                    pagesBeforeQrClick,
-                    QrIndexRegex,
-                    "Quản lý QR Code",
-                    NewPageTimeoutMs,
-                    token);
+            // Tab QR Code có thể mở ra trang Login rồi đứng đó (phiên HDBank
+            // chưa sẵn sàng) — lúc đó chờ mãi sẽ timeout. Luồng thường: tab mới
+            // đạt URL QR Index → dùng luôn, khỏi phải chuyển trang. Luồng lỗi:
+            // timeout hoặc tab dừng ở trang Login → chuyển sang QuanLyYeuCau rồi
+            // mở lại QR Index (xem OpenQrIndexFromLoginAsync).
+            IPage qrIndexPage;
+
+            try
+            {
+                qrIndexPage =
+                    await WaitForNewPageByUrlAsync(
+                        context,
+                        pagesBeforeQrClick,
+                        QrIndexRegex,
+                        "Quản lý QR Code",
+                        NewPageTimeoutMs,
+                        token);
+            }
+            catch (TimeoutException ex)
+            {
+                Log($"[LOGIN FALLBACK] {ex.Message}");
+
+                Log("[LOGIN FALLBACK] Đang ở QuanLyYeuCau, tìm 'Quản lý QR Code'...");
+
+                qrIndexPage =
+                    await OpenQrIndexFromQuanLyYeuCauAsync(
+                        await GetQuanLyYeuCauPageAsync(context, token),
+                        token);
+            }
 
             await AttachPageDiagnosticsAsync(
                 qrIndexPage,
                 "QR-INDEX");
 
-            Log("[8] Đã bắt được tab QR Index:");
+            Log("[8] Đã bắt được tab QR:");
             Log($"    URL = {qrIndexPage.Url}");
 
             await WaitDomReadyAsync(qrIndexPage);
@@ -329,14 +361,24 @@ public sealed class QrPaymentReader
                 "AFTER QR INDEX OPEN");
 
             // ====================================================
-            // 11. VALIDATE QR INDEX
+            // 11. NẾU TAB DỪNG Ở TRANG LOGIN → MỞ THẲNG QuanLyYeuCau
             // ====================================================
 
             if (!QrIndexRegex.IsMatch(qrIndexPage.Url))
             {
-                throw new InvalidOperationException(
-                    $"Tab QR Code không đúng URL. URL hiện tại: {qrIndexPage.Url}");
+                Log(LoginPageRegex.IsMatch(qrIndexPage.Url)
+                    ? $"[LOGIN FALLBACK] Tab QR dừng ở trang Login: {qrIndexPage.Url}"
+                    : $"[LOGIN FALLBACK] Tab QR không vào được QR Index: {qrIndexPage.Url}");
+
+                qrIndexPage =
+                    await OpenQrIndexFromLoginAsync(
+                        qrIndexPage,
+                        token);
             }
+
+            await LogPageStateAsync(
+                qrIndexPage,
+                "QR_INDEX");
 
             // ====================================================
             // 12. KIỂM TRA LOGIN
@@ -745,6 +787,237 @@ public sealed class QrPaymentReader
 
             throw;
         }
+    }
+
+    // ============================================================
+    // FALLBACK: LOGIN / TIMEOUT → QuanLyYeuCau → QR INDEX
+    // ============================================================
+
+    /// <summary>
+    /// Xử lý khi tab "Quản lý QR Code" chờ tab mới quá thời gian, hoặc tab mới
+    /// chuyển về /Login. Thay vì báo lỗi, đi tiếp theo đường khác:
+    ///
+    ///   Login
+    ///     ↓  mở lại QuanLyYeuCau (giống luồng SvrHub ban đầu)
+    ///   QuanLyYeuCau
+    ///     ↓  click "Quản lý QR Code" (chờ URL đúng, không bắt buộc tab mới)
+    ///   QR Index
+    ///
+    /// Trả về page đang ở QR Index. Ném lỗi kèm URL hiện tại nếu vẫn không vào được.
+    /// </summary>
+    private static async Task<IPage> OpenQrIndexFromLoginAsync(
+        IPage page,
+        CancellationToken token)
+    {
+        Log("[LOGIN FALLBACK] Tab đang ở trang Login:");
+        Log($"    URL = {page.Url}");
+
+        await HandleHdbankErrorLoginAsync(page);
+
+        // Bước 1: mở thẳng QuanLyYeuCau. Không cần đi qua SvrHub lần nữa vì phiên
+        // HDBank (cookie) đã được SvrHub thiết lập ở bước 4.
+        Log($"[LOGIN FALLBACK] Mở lại QuanLyYeuCau: {QuanLyYeuCauUrl}");
+
+        await page.GotoAsync(
+            QuanLyYeuCauUrl,
+            new PageGotoOptions
+            {
+                WaitUntil = WaitUntilState.DOMContentLoaded,
+                Timeout = DefaultTimeoutMs
+            });
+
+        await WaitDomReadyAsync(page);
+
+        if (IsErrorLogin(page.Url))
+        {
+            Log($"[LOGIN FALLBACK][ERROR] Vẫn ở trang Login: {page.Url}");
+
+            throw new InvalidOperationException(
+                "HDBank chuyển về trang Login và không mở lại được QuanLyYeuCau. " +
+                $"URL hiện tại: {page.Url}");
+        }
+
+        Log($"[LOGIN FALLBACK] Đã vào QuanLyYeuCau: {page.Url}");
+
+        // Bước 2: từ QuanLyYeuCau mở lại QR Index.
+        return await OpenQrIndexFromQuanLyYeuCauAsync(page, token);
+    }
+
+    /// <summary>
+    /// Từ trang QuanLyYeuCau, click "Quản lý QR Code" và trả về page QR Index.
+    /// Chấp nhận cả hai kiểu điều hướng: tab mới hoặc chính tab hiện tại.
+    /// </summary>
+    private static async Task<IPage> OpenQrIndexFromQuanLyYeuCauAsync(
+        IPage page,
+        CancellationToken token)
+    {
+        if (QrIndexRegex.IsMatch(page.Url))
+            return page;
+
+        var qrLink = await FindQrManagementLinkAsync(page);
+        if (qrLink is null)
+        {
+            await LogPageStateAsync(page, "FALLBACK_KHONG_THAY_QUAN_LY_QR");
+
+            throw new InvalidOperationException(
+                "Không tìm thấy link 'Quản lý QR Code' trên trang QuanLyYeuCau " +
+                $"sau khi chuyển từ trang Login. URL hiện tại: {page.Url}");
+        }
+
+        var pagesBeforeClick = page.Context.Pages.ToHashSet();
+
+        Log("[LOGIN FALLBACK] Click 'Quản lý QR Code'...");
+        await qrLink.ClickAsync();
+
+        var target = await WaitForQrIndexAsync(
+            page,
+            pagesBeforeClick,
+            NewPageTimeoutMs,
+            token);
+
+        if (QrIndexRegex.IsMatch(target.Url))
+        {
+            Log($"[LOGIN FALLBACK] Đã vào QR Index: {target.Url}");
+            return target;
+        }
+
+        await LogPageStateAsync(target, "FALLBACK_VAN_KHONG_VAO_QR_INDEX");
+
+        throw new InvalidOperationException(
+            "Đã chuyển sang QuanLyYeuCau nhưng không mở được trang QR Code. " +
+            $"URL hiện tại: {target.Url}");
+    }
+
+    /// <summary>
+    /// Lấy page đang ở QuanLyYeuCau: ưu tiên tab đã có URL đúng (tab Quản lý mở
+    /// từ SvrHub); nếu không còn tab nào (đã bị đóng) thì mở trang mới.
+    /// </summary>
+    private static async Task<IPage> GetQuanLyYeuCauPageAsync(
+        IBrowserContext context,
+        CancellationToken token)
+    {
+        foreach (var candidate in context.Pages)
+        {
+            string url;
+            try
+            {
+                url = candidate.Url;
+            }
+            catch
+            {
+                continue;
+            }
+
+            if (QuanLyYeuCauRegex.IsMatch(url))
+                return candidate;
+        }
+
+        // Không còn tab QuanLyYeuCau — mở tab mới với cùng phiên đăng nhập.
+        Log("[LOGIN FALLBACK] Không còn tab QuanLyYeuCau, mở tab mới.");
+
+        var page = await context.NewPageAsync();
+        page.SetDefaultTimeout(DefaultTimeoutMs);
+
+        await page.GotoAsync(
+            QuanLyYeuCauUrl,
+            new PageGotoOptions
+            {
+                WaitUntil = WaitUntilState.DOMContentLoaded,
+                Timeout = DefaultTimeoutMs
+            });
+
+        await WaitDomReadyAsync(page);
+
+        if (IsErrorLogin(page.Url))
+        {
+            throw new InvalidOperationException(
+                "HDBank chuyển về trang Login và không mở được QuanLyYeuCau. " +
+                $"URL hiện tại: {page.Url}");
+        }
+
+        token.ThrowIfCancellationRequested();
+        return page;
+    }
+
+    /// <summary>
+    /// Tìm link "Quản lý QR Code" trên trang QuanLyYeuCau (role link, rồi fallback
+    /// theo text). Trả null nếu không có.
+    /// </summary>
+    private static async Task<ILocator?> FindQrManagementLinkAsync(IPage page)
+    {
+        var link = page.GetByRole(
+            AriaRole.Link,
+            new PageGetByRoleOptions
+            {
+                Name = "Quản lý QR Code",
+                Exact = true
+            });
+
+        if (await link.CountAsync() > 0)
+            return link.First;
+
+        var byText = page.GetByText(
+            "Quản lý QR Code",
+            new PageGetByTextOptions
+            {
+                Exact = true
+            });
+
+        if (await byText.CountAsync() > 0)
+            return byText.First;
+
+        return null;
+    }
+
+    /// <summary>
+    /// Chờ trang QR Index xuất hiện — trong tab mới mà nút mở ra, hoặc ngay trên
+    /// chính tab hiện tại (nếu link điều hướng cùng tab). Trả về page đạt URL
+    /// QR Index; hết thời gian chờ mà không có thì trả tab mới (nếu có) hoặc trang
+    /// hiện tại để bên gọi ghi log URL và báo lỗi cụ thể.
+    /// </summary>
+    private static async Task<IPage> WaitForQrIndexAsync(
+        IPage page,
+        IReadOnlyCollection<IPage> existingPages,
+        int timeoutMs,
+        CancellationToken token)
+    {
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        IPage? newestPage = null;
+
+        while (stopwatch.ElapsedMilliseconds < timeoutMs)
+        {
+            token.ThrowIfCancellationRequested();
+
+            if (QrIndexRegex.IsMatch(page.Url))
+                return page;
+
+            foreach (var candidate in page.Context.Pages)
+            {
+                if (existingPages.Contains(candidate)) continue;
+
+                newestPage ??= candidate;
+
+                string url;
+                try
+                {
+                    url = candidate.Url;
+                }
+                catch
+                {
+                    url = string.Empty;
+                }
+
+                if (QrIndexRegex.IsMatch(url))
+                    return candidate;
+            }
+
+            await Task.Delay(200, token);
+        }
+
+        Log($"[LOGIN FALLBACK][TIMEOUT] Không thấy QR Index sau {timeoutMs / 1000} giây.");
+        LogAllPages(page.Context, "FALLBACK TIMEOUT");
+
+        return newestPage ?? page;
     }
 
     // ============================================================

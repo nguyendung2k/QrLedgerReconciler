@@ -61,16 +61,18 @@
             </Setter>
         </Style>
 
-        <!-- Nút nhỏ trên từng dòng phiên. Ẩn/hiện theo trạng thái phiên nên
-             Visibility gắn DataTrigger thay vì BoolToVis (CanExecute đã chặn
-             thao tác, nhưng giao diện gọn hơn khi chỉ hiện nút có nghĩa). -->
+        <!-- Nút nhỏ trên từng dòng phiên/tác vụ ẩn/hiện theo trạng thái nên
+             Visibility gắn DataTrigger (CanExecute đã chặn thao tác, nhưng giao
+             diện gọn hơn khi chỉ hiện nút có nghĩa). -->
 
-        <!-- Tạm dừng: chỉ có nghĩa với phiên In công nợ đang chạy và chưa tạm dừng -->
+        <!-- Chi tiết In công nợ: Tạm dừng / Tiếp tục.
+             Không phải nút đóng — mọi thao tác dừng/đóng/xoá giờ chỉ đi qua
+             MỘT nút "Đóng" ở mỗi dòng phiên + 2 nút "tất cả" ở đầu khung. -->
         <Style x:Key="SessionPauseButton" TargetType="Button" BasedOn="{StaticResource PauseButton}">
-            <Setter Property="Height" Value="30"/>
-            <Setter Property="Padding" Value="12,0"/>
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="Padding" Value="10,0"/>
             <Setter Property="FontSize" Value="11.5"/>
-            <Setter Property="Margin" Value="0,0,8,0"/>
+            <Setter Property="Margin" Value="0,0,6,0"/>
             <Setter Property="Visibility" Value="Collapsed"/>
             <Style.Triggers>
                 <MultiDataTrigger>
@@ -86,10 +88,10 @@
 
         <!-- Tiếp tục: chỉ hiện khi phiên In đang tạm dừng -->
         <Style x:Key="SessionResumeButton" TargetType="Button" BasedOn="{StaticResource ResumeButton}">
-            <Setter Property="Height" Value="30"/>
-            <Setter Property="Padding" Value="12,0"/>
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="Padding" Value="10,0"/>
             <Setter Property="FontSize" Value="11.5"/>
-            <Setter Property="Margin" Value="0,0,8,0"/>
+            <Setter Property="Margin" Value="0,0,6,0"/>
             <Setter Property="Visibility" Value="Collapsed"/>
             <Style.Triggers>
                 <MultiDataTrigger>
@@ -103,52 +105,87 @@
             </Style.Triggers>
         </Style>
 
-        <!-- Kết thúc: hợp tác, dừng ở checkpoint kế tiếp (khác "Dừng ngay" ở màu) -->
-        <Style x:Key="SessionStopButton" TargetType="Button" BasedOn="{StaticResource WarningButton}">
-            <Setter Property="Height" Value="30"/>
-            <Setter Property="Padding" Value="12,0"/>
-            <Setter Property="FontSize" Value="11.5"/>
-            <Setter Property="Margin" Value="0,0,8,0"/>
-            <Setter Property="Visibility" Value="Collapsed"/>
-            <Style.Triggers>
-                <MultiDataTrigger>
-                    <MultiDataTrigger.Conditions>
-                        <Condition Binding="{Binding IsBusy}" Value="True"/>
-                        <Condition Binding="{Binding IsPrintFunction}" Value="True"/>
-                    </MultiDataTrigger.Conditions>
-                    <Setter Property="Visibility" Value="Visible"/>
-                </MultiDataTrigger>
-            </Style.Triggers>
+        <!-- Ô tích "chọn để đóng": hình vuông nhỏ, viền xám, tích thì nền tím.
+             Đặt cạnh tên phiên / tên chức năng nên không dùng công tắc gạt. -->
+        <Style x:Key="SelectBox" TargetType="CheckBox">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <Border x:Name="Box" Width="16" Height="16" CornerRadius="4"
+                                Background="{StaticResource SurfaceBrush}"
+                                BorderBrush="{StaticResource InputBorderBrush}"
+                                BorderThickness="1.5">
+                            <Path x:Name="Tick" Data="M2,7 L6,11 L13,3"
+                                  Stroke="White" StrokeThickness="2"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                  StrokeLineJoin="Round"
+                                  Visibility="Collapsed"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Box" Property="Background" Value="{StaticResource AccentBrush}"/>
+                                <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
+                                <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
 
-        <!-- Dừng ngay: huỷ token + đóng trình duyệt của riêng phiên này -->
-        <Style x:Key="SessionForceStopButton" TargetType="Button" BasedOn="{StaticResource StopButton}">
-            <Setter Property="Height" Value="30"/>
+        <!-- Nút đóng DUY NHẤT trên mỗi dòng phiên: kiểu viền đỏ nhẹ, luôn bấm
+             được khi phiên còn gì đó để đóng (CanExecute do phiên tự tính). -->
+        <Style x:Key="SessionDismissButton" TargetType="Button" BasedOn="{StaticResource CloseButton}">
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="MinWidth" Value="60"/>
             <Setter Property="Padding" Value="12,0"/>
             <Setter Property="FontSize" Value="11.5"/>
-            <Setter Property="Margin" Value="0,0,8,0"/>
-            <Setter Property="Visibility" Value="Collapsed"/>
-            <Style.Triggers>
-                <DataTrigger Binding="{Binding IsBusy}" Value="True">
-                    <Setter Property="Visibility" Value="Visible"/>
-                </DataTrigger>
-            </Style.Triggers>
+            <Setter Property="Margin" Value="8,0,0,0"/>
         </Style>
 
-        <!-- Nút đóng phiên: màu đỏ để phân biệt rõ với thao tác thường.
-             Chỉ hiện khi phiên đã rảnh (không đóng ngang lúc đang chạy). -->
-        <Style x:Key="SessionDismissButton" TargetType="Button" BasedOn="{StaticResource StopButton}">
-            <Setter Property="Height" Value="30"/>
-            <Setter Property="Width" Value="30"/>
-            <Setter Property="Padding" Value="0"/>
-            <Setter Property="FontSize" Value="12"/>
-            <Setter Property="Margin" Value="0"/>
-            <Setter Property="Visibility" Value="Collapsed"/>
-            <Style.Triggers>
-                <DataTrigger Binding="{Binding CanDismiss}" Value="True">
-                    <Setter Property="Visibility" Value="Visible"/>
-                </DataTrigger>
-            </Style.Triggers>
+        <!-- Nút ▲/▼ cạnh ô ngày: tăng/giảm một ngày, không mở popup lịch.
+             Ô vuông nhỏ dính sát mép phải ô nhập để trông như một cụm. -->
+        <Style x:Key="DateStepButton" TargetType="Button">
+            <Setter Property="Width" Value="24"/>
+            <Setter Property="Height" Value="20"/>
+            <Setter Property="Background" Value="{StaticResource SurfaceBrush}"/>
+            <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource InputBorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="FontSize" Value="9"/>
+            <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bg" CornerRadius="6"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
+                                <Setter Property="Foreground" Value="{StaticResource AccentBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{StaticResource AccentSoftBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bg" Property="Opacity" Value="0.4"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
 
         <!-- Khung chọn phiên: bỏ nền/màu mặc định của ListBoxItem, chỉ vẽ vòng
@@ -209,14 +246,6 @@
                     <TextBlock Text="Chọn chức năng" Margin="0,4,0,0"
                                FontSize="11" Foreground="{StaticResource TextSecondaryBrush}"/>
                 </StackPanel>
-
-                <Border DockPanel.Dock="Bottom" Margin="0,10,0,0" Padding="0,10,0,0"
-                        BorderBrush="{StaticResource BorderBrushLight}" BorderThickness="0,1,0,0"
-                        Visibility="{Binding ShowStopAll, Converter={StaticResource BoolToVis}}">
-                    <Button Height="40" Style="{StaticResource StopButton}" Margin="0"
-                            Content="Dừng tất cả phiên"
-                            Command="{Binding StopAllCommand}"/>
-                </Border>
 
                 <ListBox Style="{StaticResource MenuListBox}"
                          ItemContainerStyle="{StaticResource MenuItemContainer}"
@@ -312,20 +341,64 @@
 
                             <StackPanel Grid.Column="0" IsEnabled="{Binding CanEditInputs}">
                                 <TextBlock Text="Từ ngày" Style="{StaticResource FieldLabel}"/>
-                                <TextBox Style="{StaticResource ModernTextBox}"
-                                         Tag="Chọn / nhập ngày giờ"
-                                         Text="{Binding FromDate, UpdateSourceTrigger=PropertyChanged}"
-                                         ToolTip="Định dạng: dd/MM/yyyy HH:mm — ví dụ 17/07/2026 08:00"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox Grid.Column="0"
+                                             Style="{StaticResource ModernTextBox}"
+                                             Tag="Chọn / nhập ngày giờ"
+                                             Text="{Binding FromDate, UpdateSourceTrigger=PropertyChanged}"
+                                             LostKeyboardFocus="OnDateFieldLostFocus"
+                                             ToolTip="Định dạng: dd/MM/yyyy HH:mm — ví dụ 17/07/2026 08:00"/>
+                                    <!-- Tăng/giảm một ngày, giữ nguyên giờ:phút -->
+                                    <StackPanel Grid.Column="1" Margin="4,0,0,0"
+                                                VerticalAlignment="Center">
+                                        <Button Content="&#xE70E;" Padding="0"
+                                                Style="{StaticResource DateStepButton}"
+                                                Command="{Binding StepFromDateCommand}"
+                                                CommandParameter="+1"
+                                                ToolTip="Tăng 1 ngày"/>
+                                        <Button Content="&#xE70D;" Padding="0" Margin="0,2,0,0"
+                                                Style="{StaticResource DateStepButton}"
+                                                Command="{Binding StepFromDateCommand}"
+                                                CommandParameter="-1"
+                                                ToolTip="Giảm 1 ngày"/>
+                                    </StackPanel>
+                                </Grid>
                                 <TextBlock Text="dd/MM/yyyy HH:mm" Margin="2,4,0,0" FontSize="10"
                                            Foreground="{StaticResource TextTertiaryBrush}"/>
                             </StackPanel>
 
                             <StackPanel Grid.Column="2" IsEnabled="{Binding CanEditInputs}">
                                 <TextBlock Text="Đến ngày" Style="{StaticResource FieldLabel}"/>
-                                <TextBox Style="{StaticResource ModernTextBox}"
-                                         Tag="Chọn / nhập ngày giờ"
-                                         Text="{Binding ToDate, UpdateSourceTrigger=PropertyChanged}"
-                                         ToolTip="Định dạng: dd/MM/yyyy HH:mm — ví dụ 17/07/2026 23:59"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox Grid.Column="0"
+                                             Style="{StaticResource ModernTextBox}"
+                                             Tag="Chọn / nhập ngày giờ"
+                                             Text="{Binding ToDate, UpdateSourceTrigger=PropertyChanged}"
+                                             LostKeyboardFocus="OnDateFieldLostFocus"
+                                             ToolTip="Định dạng: dd/MM/yyyy HH:mm — ví dụ 17/07/2026 23:59"/>
+                                    <!-- Tăng/giảm một ngày, giữ nguyên giờ:phút -->
+                                    <StackPanel Grid.Column="1" Margin="4,0,0,0"
+                                                VerticalAlignment="Center">
+                                        <Button Content="&#xE70E;" Padding="0"
+                                                Style="{StaticResource DateStepButton}"
+                                                Command="{Binding StepToDateCommand}"
+                                                CommandParameter="+1"
+                                                ToolTip="Tăng 1 ngày"/>
+                                        <Button Content="&#xE70D;" Padding="0" Margin="0,2,0,0"
+                                                Style="{StaticResource DateStepButton}"
+                                                Command="{Binding StepToDateCommand}"
+                                                CommandParameter="-1"
+                                                ToolTip="Giảm 1 ngày"/>
+                                    </StackPanel>
+                                </Grid>
                                 <TextBlock Text="dd/MM/yyyy HH:mm" Margin="2,4,0,0" FontSize="10"
                                            Foreground="{StaticResource TextTertiaryBrush}"/>
                             </StackPanel>
@@ -380,33 +453,44 @@
                         <TextBlock Text="{Binding RunTargetText}" Margin="2,6,0,0"
                                    FontSize="11" TextWrapping="Wrap"
                                    Foreground="{StaticResource TextTertiaryBrush}"/>
+                        <TextBlock Text="{Binding ReconcileNotice}" Margin="2,4,0,0"
+                                   FontSize="11" TextWrapping="Wrap"
+                                   Foreground="{StaticResource WarningBrush}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding ReconcileNotice}" Value="">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
                     </StackPanel>
                 </Border>
 
                 <!-- ==================== PHIÊN LÀM VIỆC ==================== -->
-                <!-- Luôn hiện để còn nút "Phiên mới". Chức năng bấm Bắt đầu sẽ
-                     chạy trong phiên đang được chọn (viền tím). Phiên chạy xong
-                     giữ nguyên kết quả ở dòng cuối cho tới khi bị đóng. -->
+                <!-- Ứng dụng luôn có đúng MỘT phiên, mở sẵn từ lúc khởi động:
+                     chức năng bấm Bắt đầu chạy trong phiên này, chạy xong giữ
+                     nguyên kết quả cho tới khi được tích chọn và đóng. -->
                 <Border Style="{StaticResource Card}" Margin="0,10,0,0">
                     <StackPanel>
                         <Grid Margin="0,0,0,8">
                             <TextBlock Text="PHIÊN LÀM VIỆC" Style="{StaticResource SectionTitle}"
                                        Margin="0" VerticalAlignment="Center"/>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                                <Button Content="Phiên mới" Height="30" Padding="12,0"
-                                        FontSize="11.5" Margin="0,0,8,0"
-                                        Style="{StaticResource PrimaryButton}"
-                                        Command="{Binding NewSessionCommand}"
-                                        ToolTip="Mở phiên mới — các chức năng bấm sau đó chạy trong phiên mới"/>
-                                <Button Content="Đóng tất cả" Height="30" Padding="12,0"
+                                <!-- Chỉ đóng được các chức năng đang được tích;
+                                     không tích gì thì nút tắt. -->
+                                <Button Content="Đóng mục đã chọn" Height="30" Padding="12,0"
                                         FontSize="11.5" Margin="0"
-                                        Style="{StaticResource StopButton}"
-                                        Command="{Binding CloseAllSessionsCommand}"
-                                        ToolTip="Dừng các phiên đang chạy và đóng tất cả phiên"/>
+                                        Style="{StaticResource CloseButton}"
+                                        Command="{Binding CloseSelectedTasksCommand}"
+                                        ToolTip="Đóng các chức năng đang tích (đang chạy thì dừng rồi xoá). Chức năng đã xong không tích thì vẫn giữ lại để xem kết quả."/>
                             </StackPanel>
                         </Grid>
 
-                        <TextBlock Text="Chưa có phiên nào. Bấm &quot;Phiên mới&quot; để bắt đầu."
+                        <TextBlock Text="Chưa có phiên chạy."
                                    FontSize="11.5" TextWrapping="Wrap"
                                    Foreground="{StaticResource TextTertiaryBrush}">
                             <TextBlock.Style>
@@ -448,10 +532,14 @@
                                                                TextTrimming="CharacterEllipsis"
                                                                VerticalAlignment="Center"/>
                                                 </StackPanel>
-                                                <Button Grid.Column="1" Content="&#x2715;"
-                                                        Style="{StaticResource SessionDismissButton}"
-                                                        Command="{Binding DismissCommand}"
-                                                        ToolTip="Đóng phiên này"/>
+                                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                                    <!-- Nút đóng DUY NHẤT: đóng đúng các chức năng đang
+                                                         được tích bên dưới (không tích gì thì tắt). -->
+                                                    <Button Content="Đóng"
+                                                            Style="{StaticResource SessionDismissButton}"
+                                                            Command="{Binding CloseSelectedCommand}"
+                                                            ToolTip="Đóng các chức năng đang tích trong phiên (đang chạy thì dừng rồi xoá)"/>
+                                                </StackPanel>
                                             </Grid>
 
                                             <!-- Các lần chạy của phiên. Mỗi chức năng là một
@@ -477,11 +565,18 @@
                                                                                Foreground="{StaticResource TextPrimaryBrush}"
                                                                                TextTrimming="CharacterEllipsis"
                                                                                VerticalAlignment="Center"/>
-                                                                    <TextBlock Grid.Column="1"
-                                                                               Text="{Binding StartedAtText}"
-                                                                               Margin="10,0,0,0" FontSize="11"
-                                                                               Foreground="{StaticResource TextTertiaryBrush}"
-                                                                               VerticalAlignment="Center"/>
+                                                                    <StackPanel Grid.Column="1" Orientation="Horizontal"
+                                                                                VerticalAlignment="Center">
+                                                                        <TextBlock Text="{Binding StartedAtText}"
+                                                                                   Margin="10,0,0,0" FontSize="11"
+                                                                                   Foreground="{StaticResource TextTertiaryBrush}"
+                                                                                   VerticalAlignment="Center"/>
+                                                                        <!-- Tích để đóng RIÊNG chức năng này bằng nút "Đóng" của phiên. -->
+                                                                        <CheckBox Style="{StaticResource SelectBox}"
+                                                                                  IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                                                                  Margin="12,0,0,0"
+                                                                                  ToolTip="Tích để đóng riêng chức năng này (đang chạy thì dừng rồi xoá)"/>
+                                                                    </StackPanel>
                                                                 </Grid>
 
                                                                 <TextBlock Text="{Binding StatusText}" Margin="0,4,0,0"
@@ -539,6 +634,9 @@
                                                                     </StackPanel>
                                                                 </Border>
 
+                                                                <!-- Chỉ In công nợ cần tạm dừng/tiếp tục giữa chừng.
+                                                                     Mọi thao tác dừng/xoá đều qua nút "Đóng" của
+                                                                     phiên (tích tác vụ rồi bấm). -->
                                                                 <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                                                                     <Button Content="Tạm dừng"
                                                                             Style="{StaticResource SessionPauseButton}"
@@ -548,18 +646,6 @@
                                                                             Style="{StaticResource SessionResumeButton}"
                                                                             Command="{Binding ResumeCommand}"
                                                                             ToolTip="Tiếp tục in hoá đơn của tác vụ này"/>
-                                                                    <Button Content="Kết thúc"
-                                                                            Style="{StaticResource SessionStopButton}"
-                                                                            Command="{Binding StopCommand}"
-                                                                            ToolTip="Dừng sau khi in xong hoá đơn hiện tại"/>
-                                                                    <Button Content="Dừng ngay"
-                                                                            Style="{StaticResource SessionForceStopButton}"
-                                                                            Command="{Binding ForceStopCommand}"
-                                                                            ToolTip="Đóng trình duyệt và dừng tác vụ này ngay lập tức"/>
-                                                                    <Button Content="&#x2715;"
-                                                                            Style="{StaticResource SessionDismissButton}"
-                                                                            Command="{Binding DismissCommand}"
-                                                                            ToolTip="Đóng tác vụ này"/>
                                                                 </StackPanel>
                                                             </StackPanel>
                                                         </Border>

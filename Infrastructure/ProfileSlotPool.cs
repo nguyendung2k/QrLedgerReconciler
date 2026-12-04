@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace QrLedgerReconciler.Infrastructure;
 
@@ -17,6 +19,10 @@ namespace QrLedgerReconciler.Infrastructure;
 /// Khe vừa được trả về chưa dùng lại ngay: Chrome có thể còn đang thoát và giữ
 /// khoá thư mục (BrowserContextFactory chờ tối đa 15 giây rồi bỏ qua), nên có
 /// một khoảng "nguội" trước khi khe được cấp lại.
+///
+/// Phải chờ khe nguội bằng <see cref="AcquireAsync"/> (bất đồng bộ). Tuyệt đối
+/// không chờ bằng vòng lặp đồng bộ: hàm cấp khe chạy trên UI thread, chặn ở đây
+/// là cả cửa sổ đứng hình — đó chính là lỗi "bấm liên tục thì treo".
 /// </summary>
 internal sealed class ProfileSlotPool
 {
@@ -32,10 +38,16 @@ internal sealed class ProfileSlotPool
     /// <summary>
     /// Số khe tối đa được phép tạo. Thời gian nguội khiến khe vừa trả chưa dùng
     /// lại được ngay; nếu người dùng bấm dừng/chạy liên tục thì về lý thuyết sẽ
-    /// sinh vô số thư mục profile. Chạm trần thì dùng lại khe lâu nhất (chấp
-    /// nhận rủi ro khoá profile rất nhỏ thay vì phình ổ đĩa mãi).
+    /// sinh vô số thư mục profile. Trần này khớp trần chức năng chạy song song
+    /// (MainViewModel.MaxConcurrentTasks) nên mỗi lần chạy luôn có một khe riêng.
     /// </summary>
     private const int MaxSlots = 8;
+
+    /// <summary>
+    /// Bước chờ nhỏ nhất khi khe trống còn nóng, tránh vòng lặp quay quá nhanh
+    /// khi mốc nguội sát thời điểm hiện tại.
+    /// </summary>
+    private static readonly TimeSpan MinPollDelay = TimeSpan.FromMilliseconds(20);
 
     /// <summary>Các khe đang được lần chạy nào đó sử dụng.</summary>
     private readonly HashSet<int> _used = new();
@@ -53,36 +65,70 @@ internal sealed class ProfileSlotPool
     /// </summary>
     public static string DefaultDirectory => Path.Combine(RootDirectory, LegacyProfileFolderName);
 
-    /// <summary>Lấy một khe profile còn trống và trả về đường dẫn thư mục của nó.</summary>
-    public string Acquire()
+    /// <summary>
+    /// Lấy một khe trống ĐANG NGUỘI. Nếu mọi khe trống đều còn "nóng", chờ tới
+    /// khi khe có thể cấp lại được (tối đa <see cref="Cooldown"/>). Chờ là chờ
+    /// bất đồng bộ nên UI không bị đơ. Hàm không bao giờ chặn UI thread.
+    /// </summary>
+    public async Task<string> AcquireAsync(CancellationToken token = default)
+    {
+        while (true)
+        {
+            lock (_used)
+            {
+                var now = DateTime.UtcNow;
+
+                // Ưu tiên khe nhỏ nhất đã "nguội" để không sinh vô số thư mục.
+                for (var slot = 0; slot < MaxSlots; slot++)
+                {
+                    if (_used.Contains(slot)) continue;
+                    if (_releasedAt.TryGetValue(slot, out var releasedAt) && now - releasedAt < Cooldown)
+                        continue;
+
+                    return Take(slot);
+                }
+            }
+
+            // Mọi khe trống đều vừa được trả trong Cooldown chưa lâu. Chờ bất
+            // đồng bộ tới khi khe sớm nhất nguội — UI vẫn bấm/chạy bình thường.
+            await Task.Delay(NextWait(), token);
+        }
+    }
+
+    /// <summary>Thời gian chờ ngắn nhất cho tới khi có khe trống đang nguội.</summary>
+    private TimeSpan NextWait()
     {
         lock (_used)
         {
-            var now = DateTime.UtcNow;
+            TimeSpan? best = null;
 
-            // Ưu tiên khe nhỏ nhất đã "nguội" để không sinh vô số thư mục.
             for (var slot = 0; slot < MaxSlots; slot++)
             {
                 if (_used.Contains(slot)) continue;
-                if (_releasedAt.TryGetValue(slot, out var releasedAt) && now - releasedAt < Cooldown)
-                    continue;
+                if (!_releasedAt.TryGetValue(slot, out var releasedAt)) continue;
 
-                _releasedAt.Remove(slot);
-                _used.Add(slot);
-                return DirectoryForSlot(slot);
+                var remaining = releasedAt + Cooldown - DateTime.UtcNow;
+                if (remaining <= TimeSpan.Zero)
+                    return MinPollDelay;
+
+                if (best is null || remaining < best)
+                    best = remaining;
             }
 
-            // Tất cả khe còn "nóng" (vừa trả) — dùng khe đã nguội lâu nhất.
-            var fallback = Enumerable
-                .Range(0, MaxSlots)
-                .Where(slot => !_used.Contains(slot))
-                .OrderBy(slot => _releasedAt.TryGetValue(slot, out var at) ? at : DateTime.MinValue)
-                .FirstOrDefault();
-
-            _releasedAt.Remove(fallback);
-            _used.Add(fallback);
-            return DirectoryForSlot(fallback);
+            // Không có khe trống nào (chỉ xảy ra nếu trần khe ≤ số chức năng chạy
+            // song song) hoặc mốc nguội sát hiện tại → kiểm tra lại sau một nhịp.
+            return best is { } wait && wait > MinPollDelay ? wait : MinPollDelay;
         }
+    }
+
+    /// <summary>
+    /// Chiếm một khe đã xác định. Phải gọi bên trong lock(_used).
+    /// </summary>
+    private string Take(int slot)
+    {
+        _releasedAt.Remove(slot);
+        _used.Add(slot);
+        return DirectoryForSlot(slot);
     }
 
     /// <summary>Trả khe về pool sau khi lần chạy xong (hoặc thất bại).</summary>

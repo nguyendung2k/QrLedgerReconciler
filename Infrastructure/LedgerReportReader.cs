@@ -13,6 +13,7 @@ internal static class LedgerReportReader
     public static async Task<decimal> GetTotalAsync(
         IBrowserContext context,
         ReconciliationRequest request,
+        string egasBaseUrl,
         RunControl? control = null)
     {
         control?.ThrowIfStopped();
@@ -20,7 +21,7 @@ internal static class LedgerReportReader
         var page = await context.NewPageAsync();
 
         var url =
-            $"{EgasEndpoints.BaseUrl}/RPT/RPT.aspx" +
+            $"{egasBaseUrl}/RPT/RPT.aspx" +
             $"?id=GLBookBangKe" +
             $"&FROMDATE={Uri.EscapeDataString(request.From.ToEgasReport())}" +
             $"&TODATE={Uri.EscapeDataString(request.To.ToEgasReport())}" +

@@ -10,24 +10,28 @@ namespace QrLedgerReconciler.ViewModels;
 /// <summary>
 /// Một phiên làm việc (một dòng trong khung "PHIÊN LÀM VIỆC").
 ///
-/// Phiên là một nhóm các lần chạy chức năng. Trong CÙNG một phiên có thể chạy
-/// NHIỀU chức năng cùng lúc: mỗi chức năng là một <see cref="RunTask"/> với
-/// trình duyệt, trạng thái, log và kết quả riêng nên thông báo không giẫm lên
-/// nhau. Phiên chỉ là khung hiển thị + nhóm thao tác (đóng cả phiên, dừng tất
-/// cả tác vụ của phiên); muốn tách nhóm khác thì mở "Phiên mới".
+/// Ứng dụng luôn có đúng MỘT phiên: phiên chỉ là khung hiển thị + nhóm thao
+/// tác, không mở/đóng phiên bằng tay nữa. Trong phiên chạy được NHIỀU chức
+/// năng cùng lúc: mỗi chức năng là một <see cref="RunTask"/> với trình duyệt,
+/// trạng thái, log và kết quả riêng nên thông báo không giẫm lên nhau.
+///
+/// Đóng là XOÁ HẲN: tác vụ đã đóng bị bỏ khỏi danh sách và nhả khe profile,
+/// không còn giữ trạng thái hay kết quả cũ ở đâu cả. Chỉ CHỨC NĂNG ĐANG ĐƯỢC
+/// TÍCH mới đóng được; không tích gì thì nút đóng tắt. Phiên không bao giờ bị
+/// xoá — đóng hết chức năng thì phiên trống, sẵn sàng cho lần chạy kế tiếp.
 /// </summary>
 public sealed class RunSession : INotifyPropertyChanged
 {
     public RunSession(int number)
     {
         Number = number;
-        DismissCommand = new RelayCommand(ExecuteDismiss, () => CanDismiss);
+        CloseSelectedCommand = new RelayCommand(RequestCloseSelected, () => CanCloseSelected);
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    /// <summary>Người dùng bấm nút đóng phiên.</summary>
-    public event EventHandler? DismissRequested;
+    /// <summary>Người dùng bấm nút đóng duy nhất của phiên.</summary>
+    public event EventHandler? CloseSelectedRequested;
 
     /// <summary>Số thứ tự phiên, dùng cho tên hiển thị "Phiên 1", "Phiên 2"...</summary>
     public int Number { get; }
@@ -35,8 +39,9 @@ public sealed class RunSession : INotifyPropertyChanged
     public string Name => $"Phiên {Number}";
 
     /// <summary>
-    /// Các lần chạy trong phiên này. Tác vụ đã xong vẫn nằm lại để người dùng
-    /// xem kết quả cho tới khi bấm nút đóng của chính tác vụ đó.
+    /// Các lần chạy còn trong phiên này. Tác vụ đã xong vẫn nằm lại để người
+    /// dùng xem kết quả cho tới khi được tích chọn và đóng bằng nút "Đóng" của
+    /// phiên.
     /// </summary>
     public ObservableCollection<RunTask> Tasks { get; } = new();
 
@@ -46,8 +51,15 @@ public sealed class RunSession : INotifyPropertyChanged
 
     public bool HasTasks => Tasks.Count > 0;
 
-    /// <summary>Đóng phiên khi mọi tác vụ trong phiên đã dừng.</summary>
-    public bool CanDismiss => !IsBusy;
+    /// <summary>
+    /// Có ít nhất một chức năng đang được tích. Nút "Đóng" của phiên CHỈ bật
+    /// khi có mục được tích — không còn kiểu "không tích gì thì đóng các chức
+    /// năng đã xong".
+    /// </summary>
+    public bool CanCloseSelected => SelectedTaskCount > 0;
+
+    /// <summary>Số chức năng đang tích.</summary>
+    public int SelectedTaskCount => Tasks.Count(t => t.IsSelected);
 
     /// <summary>Dòng tóm tắt cạnh tên phiên.</summary>
     public string SummaryText
@@ -69,20 +81,15 @@ public sealed class RunSession : INotifyPropertyChanged
         }
     }
 
-    /// <summary>
-    /// Đóng phiên ngay khi tác vụ đang chạy cuối cùng kết thúc (dùng cho nút
-    /// "Đóng tất cả": phiên đang chạy phải dừng và đóng trình duyệt trước).
-    /// </summary>
-    public bool CloseWhenFinished { get; set; }
-
-    public ICommand DismissCommand { get; }
+    public ICommand CloseSelectedCommand { get; }
 
     /// <summary>Thêm một lần chạy vào phiên. Lắng nghe để cập nhật tóm tắt + nút.</summary>
     public void AddTask(RunTask task)
     {
         task.PropertyChanged += OnTaskPropertyChanged;
 
-        Tasks.Add(task);
+        // Chức năng mới nhất lên đầu danh sách để người dùng thấy ngay cái vừa chạy.
+        Tasks.Insert(0, task);
         NotifyTaskSummary();
     }
 
@@ -94,6 +101,16 @@ public sealed class RunSession : INotifyPropertyChanged
     {
         if (task.IsBusy) return false;
 
+        return DetachTask(task);
+    }
+
+    /// <summary>
+    /// Bỏ tác vụ khỏi phiên BẤT KỂ đang chạy hay không. MainViewModel đã đánh
+    /// dấu tác vụ là đã đóng và buộc dừng nó trước khi gọi, nên nó không còn
+    /// cần hiển thị ở đâu nữa.
+    /// </summary>
+    public bool DetachTask(RunTask task)
+    {
         task.PropertyChanged -= OnTaskPropertyChanged;
 
         var removed = Tasks.Remove(task);
@@ -102,19 +119,46 @@ public sealed class RunSession : INotifyPropertyChanged
         return removed;
     }
 
-    /// <summary>Nút "Dừng tất cả phiên" dừng mọi tác vụ đang chạy của phiên này.</summary>
+    /// <summary>Dừng ngay mọi tác vụ đang chạy của phiên này.</summary>
     public void ForceStopFromOutside()
     {
         foreach (var task in Tasks.Where(t => t.IsBusy).ToList())
             task.ForceStopFromOutside();
     }
 
-    /// <summary>Tác vụ đổi trạng thái bận/rảnh → cập nhật tóm tắt của phiên.</summary>
+    /// <summary>
+    /// Chuyển yêu cầu đóng của dòng phiên tới MainViewModel. Gọi trực tiếp cả
+    /// khi CanExecute đang false — an toàn vì MainViewModel tự bỏ qua khi không
+    /// còn gì để đóng.
+    /// </summary>
+    private void RequestCloseSelected() => CloseSelectedRequested?.Invoke(this, EventArgs.Empty);
+
+    /// <summary>
+    /// Tác vụ đổi trạng thái bận/rảnh/được tích → cập nhật tóm tắt của phiên
+    /// (nút đóng và số mục đã chọn dựa vào đó).
+    /// </summary>
     private void OnTaskPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is not (nameof(RunTask.IsBusy) or nameof(RunTask.IsPaused))) return;
+        if (e.PropertyName is not (
+            nameof(RunTask.IsBusy) or
+            nameof(RunTask.IsPaused) or
+            nameof(RunTask.CanDismiss) or
+            nameof(RunTask.IsSelected))) return;
 
         NotifyTaskSummary();
+    }
+
+    /// <summary>
+    /// Phát lại các property suy ra từ danh sách tác vụ. Dùng khi MainViewModel
+    /// vừa thêm/bớt tác vụ mà không đi qua AddTask/RemoveTask của phiên.
+    /// </summary>
+    public void RefreshTaskSummary() => NotifyTaskSummary();
+
+    /// <summary>Bỏ tích mọi mục sau khi đã đóng (nút đóng đã làm xong việc).</summary>
+    public void ClearSelection()
+    {
+        foreach (var task in Tasks)
+            task.IsSelected = false;
     }
 
     private void NotifyTaskSummary()
@@ -122,12 +166,11 @@ public sealed class RunSession : INotifyPropertyChanged
         Notify(nameof(IsBusy));
         Notify(nameof(ActiveTaskCount));
         Notify(nameof(HasTasks));
-        Notify(nameof(CanDismiss));
+        Notify(nameof(CanCloseSelected));
+        Notify(nameof(SelectedTaskCount));
         Notify(nameof(SummaryText));
         CommandManager.InvalidateRequerySuggested();
     }
-
-    private void ExecuteDismiss() => DismissRequested?.Invoke(this, EventArgs.Empty);
 
     private void Notify([CallerMemberName] string propertyName = "")
         => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));

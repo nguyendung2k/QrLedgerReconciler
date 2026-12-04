@@ -18,6 +18,7 @@
         <SolidColorBrush x:Key="AccentHoverBrush" Color="#463BD1"/>
         <SolidColorBrush x:Key="AccentSoftBrush" Color="#ECEAFE"/>
         <SolidColorBrush x:Key="DangerBrush" Color="#DC2626"/>
+        <SolidColorBrush x:Key="DangerSoftBrush" Color="#FDECEC"/>
         <SolidColorBrush x:Key="SuccessBrush" Color="#16A34A"/>
         <SolidColorBrush x:Key="SuccessSoftBrush" Color="#DCFCE7"/>
         <SolidColorBrush x:Key="TextPrimaryBrush" Color="#202431"/>
@@ -380,6 +381,14 @@
         </Style>
         <Style x:Key="StopButton" TargetType="Button" BasedOn="{StaticResource BaseButton}">
             <Setter Property="Background" Value="{StaticResource DangerBrush}"/>
+        </Style>
+        <!-- Nút đóng phiên/tác vụ: kiểu viền đỏ, chữ đỏ trên nền trắng — nhẹ hơn
+             StopButton để không gây chú ý như một thao tác phá huỷ nặng. -->
+        <Style x:Key="CloseButton" TargetType="Button" BasedOn="{StaticResource BaseButton}">
+            <Setter Property="Background" Value="{StaticResource DangerSoftBrush}"/>
+            <Setter Property="Foreground" Value="{StaticResource DangerBrush}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource DangerBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
         </Style>
         <Style x:Key="PrintButton" TargetType="Button" BasedOn="{StaticResource BaseButton}">
             <Setter Property="Background" Value="{StaticResource PrintButtonBrush}"/>
