@@ -82,8 +82,10 @@ public partial class AccountManagerWindow : Window
 
             if (!_viewModel.SaveCommand.CanExecute(null))
             {
-                // Có thay đổi ở tab Chạy ẩn nhưng chưa lưu → tự lưu cấu hình này.
+                // Có thay đổi ở tab Cài đặt (chạy ẩn / URL EGAS) nhưng chưa lưu
+                // → tự lưu các cấu hình này.
                 _viewModel.SaveHeadlessCommand.Execute(null);
+                _viewModel.SaveBaseUrlsCommand.Execute(null);
             }
         }
     }

@@ -10,13 +10,16 @@ namespace QrLedgerReconciler.Services;
 /// Đọc/ghi cấu hình ứng dụng (không phải tài khoản) vào
 /// <c>%LocalAppData%\QrLedgerReconciler\settings.json</c>.
 ///
-/// Hiện chỉ chứa danh sách các chức năng "chạy ẩn" (headless) — chạy không mở
-/// cửa sổ Chrome, chỉ lấy kết quả cuối cùng. Danh sách này gồm TẤT CẢ các chức
-/// năng; người dùng tự chọn chức năng nào chạy ẩn.
+/// Chứa hai loại cấu hình:
+///   - Danh sách chức năng "chạy ẩn" (headless) — chạy không mở cửa sổ Chrome.
+///   - Địa chỉ máy chủ EGAS (base URL) cho TỪNG chức năng. Mỗi chức năng có thể
+///     trỏ tới một máy EGAS khác nhau; chức năng chưa cấu hình URL sẽ không
+///     chạy được cho tới khi người dùng nhập ở màn Quản lý tài khoản → Cài đặt.
 /// </summary>
 public sealed class SettingsStore
 {
     private static readonly AppFunction[] HeadlessCandidates = AppFunctionExtensions.AllFunctions.ToArray();
+    private static readonly AppFunction[] BaseUrlCandidates = AppFunctionExtensions.AllFunctions.ToArray();
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -29,6 +32,9 @@ public sealed class SettingsStore
 
     /// <summary>Các chức năng được bật "chạy ẩn" (headless).</summary>
     public HashSet<AppFunction> HeadlessFunctions { get; } = new();
+
+    /// <summary>Base URL EGAS đã chuẩn hoá cho từng chức năng (key đã cấu hình).</summary>
+    private readonly Dictionary<AppFunction, string> _baseUrls = new();
 
     private SettingsStore(string filePath)
     {
@@ -65,19 +71,32 @@ public sealed class SettingsStore
         var json = File.ReadAllText(FilePath);
         var data = JsonSerializer.Deserialize<SettingsFile>(json, JsonOptions);
 
-        if (data?.HeadlessFunctions is null)
-            return;
-
-        foreach (var function in data.HeadlessFunctions)
+        if (data?.HeadlessFunctions is not null)
         {
-            if (HeadlessCandidates.Contains(function))
-                HeadlessFunctions.Add(function);
+            foreach (var function in data.HeadlessFunctions)
+            {
+                if (HeadlessCandidates.Contains(function))
+                    HeadlessFunctions.Add(function);
+            }
+        }
+
+        if (data?.EgasBaseUrls is not null)
+        {
+            foreach (var (function, url) in data.EgasBaseUrls)
+            {
+                if (!BaseUrlCandidates.Contains(function)) continue;
+
+                var (ok, normalized, _) = NormalizeBaseUrl(url);
+                if (ok && normalized is not null)
+                    _baseUrls[function] = normalized;
+            }
         }
     }
 
     private void BackupCorruptFile()
     {
         HeadlessFunctions.Clear();
+        _baseUrls.Clear();
 
         try
         {
@@ -105,12 +124,73 @@ public sealed class SettingsStore
     /// <summary>Các chức năng có thể bật chạy ẩn (để UI liệt kê checkbox).</summary>
     public static IReadOnlyList<AppFunction> HeadlessCandidatesList => HeadlessCandidates;
 
+    // ----- Base URL theo chức năng -----
+
+    /// <summary>True khi chức năng đã có base URL hợp lệ (chạy được).</summary>
+    public bool HasBaseUrl(AppFunction function) => _baseUrls.ContainsKey(function);
+
+    /// <summary>Base URL đã chuẩn hoá của chức năng, hoặc null nếu chưa cấu hình.</summary>
+    public string? GetBaseUrl(AppFunction function)
+        => _baseUrls.TryGetValue(function, out var url) ? url : null;
+
+    /// <summary>
+    /// Ghi base URL đã chuẩn hoá cho một chức năng. Truyền null/rỗng để xoá cấu
+    /// hình (chức năng trở lại trạng thái "chưa cấu hình"). Không tự chuẩn hoá —
+    /// người gọi dùng <see cref="NormalizeBaseUrl"/> trước khi ghi.
+    /// </summary>
+    public void SetBaseUrl(AppFunction function, string? normalizedUrl)
+    {
+        if (string.IsNullOrWhiteSpace(normalizedUrl))
+            _baseUrls.Remove(function);
+        else
+            _baseUrls[function] = normalizedUrl;
+    }
+
+    /// <summary>
+    /// Chuẩn hoá base URL người dùng nhập: thêm scheme nếu thiếu, loại bỏ
+    /// path/query/fragment (người dùng dán nhầm URL trang, vd
+    /// ".../UHome/UHome.aspx"), chỉ nhận http/https. Trả về lỗi tiếng Việt để
+    /// UI hiện trực tiếp.
+    /// </summary>
+    public static (bool ok, string? normalized, string? error) NormalizeBaseUrl(string? raw)
+    {
+        var text = raw?.Trim() ?? string.Empty;
+        if (text.Length == 0)
+            return (false, null, "URL không được để trống.");
+
+        // Người dùng hay chỉ gõ "192.168.1.101" — mặc định là http.
+        if (!text.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+            && !text.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            text = "http://" + text;
+        }
+
+        if (!Uri.TryCreate(text, UriKind.Absolute, out var uri))
+            return (false, null, "URL không hợp lệ.");
+
+        if (uri.Scheme is not ("http" or "https"))
+            return (false, null, "URL phải bắt đầu bằng http:// hoặc https://.");
+
+        if (string.IsNullOrWhiteSpace(uri.Host))
+            return (false, null, "URL thiếu địa chỉ máy chủ.");
+
+        // "abc", "ftp://x", "10.0.0.5:8080/a" đều tự thêm http:// thành host
+        // hợp lệ — chặn thêm: máy chủ phải là IP hoặc tên miền có dấu chấm.
+        if (!uri.Host.Contains('.') && uri.Host != "localhost")
+            return (false, null, "Địa chỉ máy chủ không hợp lệ (cần IP hoặc tên miền, vd 192.168.1.101).");
+
+        // Chỉ giữ scheme + host + port: code sẽ tự ghép đường dẫn trang con.
+        var port = uri.IsDefaultPort ? string.Empty : $":{uri.Port}";
+        return (true, $"{uri.Scheme}://{uri.Host}{port}", null);
+    }
+
     /// <summary>Lưu ra đĩa (ghi temp rồi replace để tránh hỏng file khi crash).</summary>
     public void Save()
     {
         var data = new SettingsFile
         {
             HeadlessFunctions = HeadlessFunctions.ToList(),
+            EgasBaseUrls = new Dictionary<AppFunction, string>(_baseUrls),
         };
 
         var json = JsonSerializer.Serialize(data, JsonOptions);
@@ -130,5 +210,6 @@ public sealed class SettingsStore
     private sealed class SettingsFile
     {
         public List<AppFunction>? HeadlessFunctions { get; set; }
+        public Dictionary<AppFunction, string>? EgasBaseUrls { get; set; }
     }
 }

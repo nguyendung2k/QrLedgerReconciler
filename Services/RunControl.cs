@@ -26,6 +26,14 @@ public sealed class RunControl : IDisposable
 
     public AppFunction Function { get; init; }
 
+    /// <summary>
+    /// Thư mục profile Chrome riêng của LẦN CHẠY này. Mỗi lần chạy được cấp một
+    /// khe profile riêng (xem ProfileSlotPool) — có thể có nhiều lần chạy song
+    /// song trong cùng một phiên, và Chrome không cho mở hai persistent context
+    /// trên cùng một thư mục profile. Null/rỗng = dùng profile mặc định.
+    /// </summary>
+    public string? ProfileDirectory { get; init; }
+
     public bool IsPaused => _isPaused;
     public bool IsStopped => _cts.IsCancellationRequested;
 
@@ -82,7 +90,7 @@ public sealed class RunControl : IDisposable
 
     /// <summary>
     /// Giải phóng CancellationTokenSource. Chỉ gọi sau khi lần chạy đã kết thúc
-    /// (mọi callback của token đã chạy xong) — xem RunExclusiveAsync.
+    /// (mọi callback của token đã chạy xong) — xem MainViewModel.RunSessionAsync.
     /// </summary>
     public void Dispose() => _cts.Dispose();
 }

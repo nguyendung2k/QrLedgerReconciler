@@ -9,11 +9,15 @@ namespace QrLedgerReconciler.Services;
 /// Điều phối luồng đối chiếu sổ cái với QR tĩnh HDBank. Toàn bộ chi tiết
 /// triển khai (đăng nhập, đọc sổ cái, đọc QR, xử lý ca) nằm ở các class
 /// chuyên trách trong Infrastructure / Ledger / Qr / Shifts.
+///
+/// <paramref name="egasBaseUrl"/> là địa chỉ EGAS của chức năng đang chạy, lấy
+/// từ cấu hình (mỗi chức năng một URL). Không còn URL mặc định trong code.
 /// </summary>
 public sealed class ReconciliationService
 {
     public Task<ReconciliationResult> RunAsync(
         ReconciliationRequest request,
+        string egasBaseUrl,
         Action<string> status,
         RunControl control,
         bool headless = false)
@@ -28,7 +32,7 @@ public sealed class ReconciliationService
 
             try
             {
-                await EgasAuthenticator.LoginAsync(egas, EgasEndpoints.BaseUrl, request);
+                await EgasAuthenticator.LoginAsync(egas, egasBaseUrl, request);
             }
             catch (InvalidOperationException)
             {
@@ -44,9 +48,10 @@ public sealed class ReconciliationService
             control.ThrowIfStopped();
 
             status("Đang lấy tổng sổ cái...");
-            var ledgerTotal = await LedgerReportReader.GetTotalAsync(context, request, control);
+            var ledgerTotal = await LedgerReportReader.GetTotalAsync(
+                context, request, egasBaseUrl, control);
 
-            var qrTotal = await GetQrTotalAsync(context, egas, request, status, control.Token);
+            var qrTotal = await GetQrTotalAsync(context, egas, request, egasBaseUrl, status, control.Token);
 
             return new ReconciliationResult(ledgerTotal, qrTotal);
         }, headless, control);
@@ -56,15 +61,17 @@ public sealed class ReconciliationService
         IBrowserContext context,
         IPage page,
         ReconciliationRequest request,
+        string egasBaseUrl,
         Action<string> status,
         CancellationToken token)
     {
         status("Đang tra soát QR tĩnh HDBank...");
-        return QrPaymentReader.GetStaticQrTotalAsync(context, page, request, token);
+        return QrPaymentReader.GetStaticQrTotalAsync(context, page, request, egasBaseUrl, token);
     }
 
     public Task<decimal> GetLedgerOnlyAsync(
         ReconciliationRequest request,
+        string egasBaseUrl,
         Action<string> status,
         RunControl control,
         bool headless = false)
@@ -74,17 +81,18 @@ public sealed class ReconciliationService
             var page = await context.NewPageAsync();
 
             status("Đang đăng nhập EGAS...");
-            await EgasAuthenticator.LoginAsync(page, EgasEndpoints.BaseUrl, request);
+            await EgasAuthenticator.LoginAsync(page, egasBaseUrl, request);
 
             control.ThrowIfStopped();
 
             status("Đang lấy dữ liệu sổ cái...");
-            return await LedgerReportReader.GetTotalAsync(context, request, control);
+            return await LedgerReportReader.GetTotalAsync(context, request, egasBaseUrl, control);
         }, headless, control);
     }
 
     public Task<decimal> GetQrOnlyAsync(
         ReconciliationRequest request,
+        string egasBaseUrl,
         Action<string> status,
         RunControl control,
         bool headless = false)
@@ -94,14 +102,15 @@ public sealed class ReconciliationService
             var page = await context.NewPageAsync();
 
             status("Đang đăng nhập EGAS...");
-            await EgasAuthenticator.LoginAsync(page, EgasEndpoints.BaseUrl, request);
+            await EgasAuthenticator.LoginAsync(page, egasBaseUrl, request);
 
-            return await GetQrTotalAsync(context, page, request, status, control.Token);
+            return await GetQrTotalAsync(context, page, request, egasBaseUrl, status, control.Token);
         }, headless, control);
     }
 
     public Task ClearShiftAsync(
         ReconciliationRequest request,
+        string egasBaseUrl,
         Action<string> status,
         RunControl control,
         bool headless = false)
@@ -111,7 +120,7 @@ public sealed class ReconciliationService
             var page = await context.NewPageAsync();
 
             status("Đăng nhập EGAS...");
-            await EgasAuthenticator.LoginAsync(page, EgasEndpoints.BaseUrl, request);
+            await EgasAuthenticator.LoginAsync(page, egasBaseUrl, request);
 
             var currentDay = request.From.Date;
             var lastDay = request.To.Date;
@@ -122,7 +131,8 @@ public sealed class ReconciliationService
 
                 status($"Xử lý ngày {currentDay:dd/MM/yyyy}");
 
-                await ShiftInvoiceProcessor.ClearOneDayAsync(context, page, currentDay, status, control);
+                await ShiftInvoiceProcessor.ClearOneDayAsync(
+                    context, page, currentDay, egasBaseUrl, status, control);
 
                 currentDay = currentDay.AddDays(1);
             }

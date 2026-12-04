@@ -17,6 +17,7 @@ public class ShiftProductReportService
 
     public Task RunAsync(
         ReconciliationRequest request,
+        string egasBaseUrl,
         Action<string> status,
         RunControl control,
         bool headless = false)
@@ -28,7 +29,7 @@ public class ShiftProductReportService
             var homePage = await context.NewPageAsync();
 
             status("Đăng nhập EGAS...");
-            await EgasAuthenticator.LoginAsync(homePage, EgasEndpoints.PublicBaseUrl, request);
+            await EgasAuthenticator.LoginAsync(homePage, egasBaseUrl, request);
 
             var date = request.From.Date;
             var lastDate = request.To.Date;
@@ -39,7 +40,7 @@ public class ShiftProductReportService
 
                 status($"Đang xử lý ngày {date:dd/MM/yyyy}");
 
-                await ProcessOneDayAsync(context, homePage, date, status, control);
+                await ProcessOneDayAsync(context, homePage, date, egasBaseUrl, status, control);
 
                 date = date.AddDays(1);
             }
@@ -52,10 +53,11 @@ public class ShiftProductReportService
         IBrowserContext context,
         IPage homePage,
         DateTime date,
+        string egasBaseUrl,
         Action<string> status,
         RunControl control)
     {
-        var shifts = await GetShiftListForDateAsync(context, homePage, date, status);
+        var shifts = await GetShiftListForDateAsync(context, homePage, date, egasBaseUrl, status);
 
         if (shifts.Count == 0)
         {
@@ -76,7 +78,7 @@ public class ShiftProductReportService
 
             try
             {
-                await PrintShiftProductReportAsync(context, shift, status);
+                await PrintShiftProductReportAsync(context, shift, egasBaseUrl, status);
             }
             catch (OperationCanceledException)
             {
@@ -98,9 +100,10 @@ public class ShiftProductReportService
         IBrowserContext context,
         IPage homePage,
         DateTime date,
+        string egasBaseUrl,
         Action<string> status)
     {
-        await homePage.GotoAsync($"{EgasEndpoints.PublicBaseUrl}/UHome/UHome.aspx");
+        await homePage.GotoAsync($"{egasBaseUrl}/UHome/UHome.aspx");
 
         var dateInput = homePage.Locator("input[name='viewdate']");
         await dateInput.FillAsync(date.ToEgasShiftDay());
@@ -129,11 +132,12 @@ public class ShiftProductReportService
     private static async Task PrintShiftProductReportAsync(
         IBrowserContext context,
         string shiftCode,
+        string egasBaseUrl,
         Action<string> status)
     {
         var page = await context.NewPageAsync();
 
-        await page.GotoAsync($"{EgasEndpoints.PublicBaseUrl}/RPT/RPT.aspx?APP=CENTER&id=Sal01");
+        await page.GotoAsync($"{egasBaseUrl}/RPT/RPT.aspx?APP=CENTER&id=Sal01");
         await page.WaitForLoadStateAsync(LoadState.DOMContentLoaded);
 
         // Chỉ điền phần trước dấu "-" (ví dụ "26080102 - 2" → "26080102"),

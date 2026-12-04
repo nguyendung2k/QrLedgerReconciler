@@ -56,6 +56,63 @@ public sealed class FunctionOption : INotifyPropertyChanged
 }
 
 /// <summary>
+/// Một dòng nhập địa chỉ máy chủ EGAS (base URL) cho một chức năng trong tab
+/// Cài đặt. Mỗi chức năng có URL riêng; ô nào để trống thì chức năng đó coi như
+/// chưa cấu hình và sẽ không chạy được.
+/// </summary>
+public sealed class BaseUrlOption : INotifyPropertyChanged
+{
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public BaseUrlOption(AppFunction function, string initialUrl)
+    {
+        Function = function;
+        _url = initialUrl;
+    }
+
+    public AppFunction Function { get; }
+    public string DisplayName => Function.DisplayName();
+
+    public string IconGlyph => Function switch
+    {
+        AppFunction.GetLedger => "",            // book / sổ
+        AppFunction.GetQr => "",                // QR code
+        AppFunction.Reconcile => "",            // balance / đối chiếu
+        AppFunction.ClearShift => "",           // gear
+        AppFunction.PrintDebtInvoice => "",     // printer
+        AppFunction.PrintShiftProductReport => "", // table/grid
+        AppFunction.ClearDebt => "",            // calendar với X
+        _ => "",
+    };
+
+    private string _url;
+    public string Url
+    {
+        get => _url;
+        set
+        {
+            if (_url == value) return;
+            _url = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(IsConfigured));
+            OnPropertyChanged(nameof(StatusText));
+            OnChanged?.Invoke();
+        }
+    }
+
+    /// <summary>Ô đã có nội dung (chưa kiểm tra hợp lệ — chỉ dùng để hiện trạng thái).</summary>
+    public bool IsConfigured => !string.IsNullOrWhiteSpace(_url);
+
+    public string StatusText => IsConfigured ? "Đã nhập" : "Chưa cấu hình";
+
+    /// <summary>Bắn khi người dùng sửa ô nhập (dùng để đánh dấu bẩn).</summary>
+    public Action? OnChanged { get; set; }
+
+    private void OnPropertyChanged([CallerMemberName] string? propertyName = null)
+        => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+}
+
+/// <summary>
 /// Màn hình quản lý tài khoản EGAS: thêm / sửa / xoá tài khoản, cấu hình
 /// mật khẩu và gán các chức năng (phân quyền) cho từng tài khoản.
 /// </summary>
@@ -76,6 +133,9 @@ public sealed class AccountManagerViewModel : INotifyPropertyChanged
 
     /// <summary>Checkbox "chạy ẩn" cho tất cả chức năng đang có.</summary>
     public ObservableCollection<FunctionOption> HeadlessOptions { get; } = new();
+
+    /// <summary>Ô nhập địa chỉ máy chủ EGAS (base URL) cho từng chức năng.</summary>
+    public ObservableCollection<BaseUrlOption> BaseUrlOptions { get; } = new();
 
     /// <summary>Số quyền đang bật của tài khoản đang sửa (ví dụ "4/7 quyền").</summary>
     public int CheckedFunctionCount => FunctionOptions.Count(o => o.IsChecked);
@@ -149,6 +209,8 @@ public sealed class AccountManagerViewModel : INotifyPropertyChanged
     public ICommand CheckAllCommand { get; }
     public ICommand UncheckAllCommand { get; }
     public ICommand SaveHeadlessCommand { get; }
+    public ICommand SaveBaseUrlsCommand { get; }
+    public ICommand FillDefaultBaseUrlsCommand { get; }
     public ICommand RestoreDefaultsCommand { get; }
 
     public AccountManagerViewModel(
@@ -169,6 +231,8 @@ public sealed class AccountManagerViewModel : INotifyPropertyChanged
         CheckAllCommand = new RelayCommand(() => SetAllFunctions(true));
         UncheckAllCommand = new RelayCommand(() => SetAllFunctions(false));
         SaveHeadlessCommand = new RelayCommand(ExecuteSaveHeadless);
+        SaveBaseUrlsCommand = new RelayCommand(ExecuteSaveBaseUrls);
+        FillDefaultBaseUrlsCommand = new RelayCommand(ExecuteFillDefaultBaseUrls);
         RestoreDefaultsCommand = new RelayCommand(ExecuteRestoreDefaults, () => IsEditing);
 
         // Chọn sẵn tài khoản đầu tiên cho tiện thao tác.
@@ -176,7 +240,70 @@ public sealed class AccountManagerViewModel : INotifyPropertyChanged
             SelectedAccount = Accounts[0];
 
         BuildHeadlessOptions();
+        BuildBaseUrlOptions();
     }
+
+    private void BuildBaseUrlOptions()
+    {
+        BaseUrlOptions.Clear();
+
+        foreach (var function in AppFunctionExtensions.AllFunctions)
+        {
+            var option = new BaseUrlOption(function, _settings.GetBaseUrl(function) ?? string.Empty);
+            option.OnChanged = MarkSettingsDirty;
+            BaseUrlOptions.Add(option);
+        }
+    }
+
+    /// <summary>
+    /// Lưu địa chỉ máy chủ EGAS của từng chức năng. Ô để trống = xoá cấu hình.
+    /// Ô nhập sai thì báo lỗi và KHÔNG lưu ô đó; các ô hợp lệ vẫn được lưu.
+    /// </summary>
+    private void ExecuteSaveBaseUrls()
+    {
+        var errors = new List<string>();
+
+        foreach (var option in BaseUrlOptions)
+        {
+            var (ok, normalized, error) = SettingsStore.NormalizeBaseUrl(option.Url);
+
+            if (ok)
+            {
+                _settings.SetBaseUrl(option.Function, normalized);
+                continue;
+            }
+
+            // Rỗng = chủ ý để trống (xoá cấu hình), không phải lỗi nhập.
+            if (string.IsNullOrWhiteSpace(option.Url))
+            {
+                _settings.SetBaseUrl(option.Function, null);
+                continue;
+            }
+
+            errors.Add($"• {option.DisplayName}: {error}");
+        }
+
+        _settings.Save();
+
+        // Chuẩn hoá lại ô nhập để người dùng thấy đúng URL đã lưu.
+        foreach (var option in BaseUrlOptions)
+            option.Url = _settings.GetBaseUrl(option.Function) ?? string.Empty;
+
+        ClearDirty();
+
+        _showMessage(errors.Count == 0
+            ? "Đã lưu cấu hình URL EGAS."
+            : "Đã lưu các URL hợp lệ. Các ô sau chưa lưu được:\n\n" + string.Join("\n", errors));
+    }
+
+    /// <summary>Điền sẵn IP nội bộ cũ vào mọi ô — người dùng vẫn phải bấm Lưu.</summary>
+    private void ExecuteFillDefaultBaseUrls()
+    {
+        foreach (var option in BaseUrlOptions)
+            option.Url = DefaultBaseUrlSample;
+    }
+
+    private const string DefaultBaseUrlSample = "192.168.1.101";
 
     private void BuildHeadlessOptions()
     {
@@ -404,6 +531,8 @@ public sealed class AccountManagerViewModel : INotifyPropertyChanged
     }
 
     private void MarkHeadlessDirty() => MarkDirty();
+
+    private void MarkSettingsDirty() => MarkDirty();
 
     private void ClearDirty()
     {

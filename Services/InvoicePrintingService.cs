@@ -38,6 +38,7 @@ public class InvoicePrintingService
     /// </param>
     public async Task PrintDebtInvoicesAsync(
         ReconciliationRequest request,
+        string egasBaseUrl,
         string customerCode,
         Action<string> status,
         RunControl control,
@@ -54,7 +55,7 @@ public class InvoicePrintingService
 
             try
             {
-                await EgasAuthenticator.LoginAsync(page, EgasEndpoints.BaseUrl, request);
+                await EgasAuthenticator.LoginAsync(page, egasBaseUrl, request);
             }
             catch (Exception ex) when (!control.IsStopped)
             {
@@ -80,7 +81,7 @@ public class InvoicePrintingService
                 status($"=== Ngày {d + 1}/{days.Count}: {day:dd/MM/yyyy} ===");
                 status($"Đang mở báo cáo ngày {day:dd/MM/yyyy}...");
 
-                await page.GotoAsync(BuildReportUrl(customerCode, from, to));
+                await page.GotoAsync(BuildReportUrl(egasBaseUrl, customerCode, from, to));
                 await page.WaitForLoadStateAsync(LoadState.DOMContentLoaded);
 
                 if (await page.Locator("text=Không có dữ liệu").CountAsync() > 0)
@@ -117,9 +118,9 @@ public class InvoicePrintingService
         return first.StartsWith("415.", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static string BuildReportUrl(string customerCode, DateTime from, DateTime to)
+    private static string BuildReportUrl(string egasBaseUrl, string customerCode, DateTime from, DateTime to)
         =>
-            $"{EgasEndpoints.BaseUrl}/RPT/RPT.aspx?id=412Details" +
+            $"{egasBaseUrl}/RPT/RPT.aspx?id=412Details" +
             $"&FRMNOPRINT1=" +
             $"&FROMDATE={from.ToEgasReport()}" +
             $"&TODATE={to.ToEgasReportEnd()}" +

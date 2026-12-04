@@ -26,6 +26,7 @@ public class ClearDebtService
 
     public async Task<ClearDebtResult> RunAsync(
         ReconciliationRequest request,
+        string egasBaseUrl,
         Action<string> status,
         RunControl control,
         bool headless = false)
@@ -37,11 +38,11 @@ public class ClearDebtService
             var page = await context.NewPageAsync();
 
             status("Đăng nhập EGAS...");
-            await EgasAuthenticator.LoginAsync(page, EgasEndpoints.BaseUrl, request);
+            await EgasAuthenticator.LoginAsync(page, egasBaseUrl, request);
 
             var toDate = GetLastDayOfPreviousMonth();
             status($"Mở báo cáo AR_DueDate_Prepare (tháng {toDate:MM/yyyy})...");
-            await OpenReportAsync(page, toDate);
+            await OpenReportAsync(page, egasBaseUrl, toDate);
 
             var processedCount = 0;
             var errors = new List<string>();
@@ -80,7 +81,7 @@ public class ClearDebtService
                     status($"⚠️ {errMsg}");
                 }
 
-                await ReloadListPageAsync(page, toDate, status);
+                await ReloadListPageAsync(page, egasBaseUrl, toDate, status);
             }
 
             status($"Hoàn thành: {processedCount} khách đã clear, {errors.Count} lỗi.");
@@ -103,12 +104,12 @@ public class ClearDebtService
 
     // ====================== MỞ BÁO CÁO ======================
 
-    private static string BuildReportUrl(DateTime toDate)
+    private static string BuildReportUrl(string egasBaseUrl, DateTime toDate)
     {
         var toDateText = toDate.ToString("d/M/yyyy HH:mm", CultureInfo.InvariantCulture);
         var escaped = Uri.EscapeDataString(toDateText);
 
-        return $"{EgasEndpoints.BaseUrl}/RPT/RPT.aspx?id=AR_DueDate_Prepare" +
+        return $"{egasBaseUrl}/RPT/RPT.aspx?id=AR_DueDate_Prepare" +
                $"&TODATE={escaped}" +
                $"&ACCT={AccountCode}" +
                $"&CREDITAREA=" +
@@ -118,9 +119,9 @@ public class ClearDebtService
                $"&rpttype=";
     }
 
-    private static async Task OpenReportAsync(IPage page, DateTime toDate)
+    private static async Task OpenReportAsync(IPage page, string egasBaseUrl, DateTime toDate)
     {
-        await page.GotoAsync(BuildReportUrl(toDate), new PageGotoOptions
+        await page.GotoAsync(BuildReportUrl(egasBaseUrl, toDate), new PageGotoOptions
         {
             WaitUntil = WaitUntilState.DOMContentLoaded,
             Timeout = 90_000
@@ -342,9 +343,9 @@ public class ClearDebtService
 
     // ====================== RELOAD DANH SÁCH ======================
 
-    private static async Task ReloadListPageAsync(IPage page, DateTime toDate, Action<string> status)
+    private static async Task ReloadListPageAsync(IPage page, string egasBaseUrl, DateTime toDate, Action<string> status)
     {
-        await page.GotoAsync(BuildReportUrl(toDate), new PageGotoOptions
+        await page.GotoAsync(BuildReportUrl(egasBaseUrl, toDate), new PageGotoOptions
         {
             WaitUntil = WaitUntilState.DOMContentLoaded,
             Timeout = 90_000

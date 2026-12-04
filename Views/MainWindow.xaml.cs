@@ -30,4 +30,12 @@ public partial class MainWindow : Window
 
         DataContext = _viewModel;
     }
+
+    /// <summary>
+    /// Rời ô ngày giờ thì mới căn lại về "dd/MM/yyyy HH:mm". Trong lúc đang gõ
+    /// tuyệt đối không sửa nội dung: tự thêm số 0 khi gõ "1" sẽ chặn luôn việc
+    /// gõ chữ số thứ hai.
+    /// </summary>
+    private void OnDateFieldLostFocus(object sender, RoutedEventArgs e)
+        => _viewModel.NormalizeDates();
 }
