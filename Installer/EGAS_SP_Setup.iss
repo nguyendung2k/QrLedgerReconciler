@@ -1,5 +1,5 @@
 #define MyAppName "EGAS SP"
-#define MyAppVersion "1.0"
+#define MyAppVersion "1.1"
 #define MyAppPublisher "EGAS SP"
 #define MyAppExeName "EGAS.exe"
 
@@ -64,11 +64,11 @@ Uninstallable=yes
 ; VERSION INFORMATION
 ; ============================================================
 
-VersionInfoVersion=1.0.0.0
+VersionInfoVersion=1.1.0.0
 VersionInfoCompany=EGAS SP
 VersionInfoDescription=EGAS SP - Công cụ đối chiếu và xử lý nghiệp vụ EGAS
 VersionInfoProductName=EGAS SP
-VersionInfoProductVersion=1.0.0.0
+VersionInfoProductVersion=1.1.0.0
 
 [Files]
 
